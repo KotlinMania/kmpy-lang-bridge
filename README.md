@@ -28,3 +28,11 @@ The implementation follows the [Python rich comparison contract][comparison].
 ```
 
 [comparison]: https://docs.python.org/3/reference/datamodel.html#object.__lt__
+
+## Binary reads
+
+`PyStruct.calcsize` and `PyStruct.unpack` provide a portable subset of
+Python's unsigned binary layouts (`B/H/I/Q`, and padding `x`).
+Multi-byte layouts must specify byte order. The result preserves all 64
+bits of `Q` as `ULong`; the layout is bounded by Kotlin array indexing.
+`PyBinaryReader` represents a binary stream read independent of platform.
