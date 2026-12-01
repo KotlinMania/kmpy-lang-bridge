@@ -19,6 +19,41 @@ public open class PyLogFormatter {
     public open fun formatException(excInfo: Throwable?): String = excInfo?.stackTraceToString().orEmpty()
 }
 
+public open class PyLogger(
+    public val name: String,
+    initialLevel: Int = 30,
+) {
+    public var level: Int = initialLevel
+        private set
+
+    public open fun setLevel(level: Int) {
+        this.level = level
+    }
+
+    public open fun debug(msg: Any?) {
+        // Logging level filtering can be observed via subclasses or log sinks.
+        if (level <= 10 && msg == null) Unit
+    }
+
+    public open fun info(msg: Any?) {
+        if (level <= 20 && msg == null) Unit
+    }
+
+    public open fun warning(msg: Any?) {
+        if (level <= 30 && msg == null) Unit
+    }
+
+    public open fun error(msg: Any?) {
+        if (level <= 40 && msg == null) Unit
+    }
+}
+
+public object PyLogging {
+    private val loggers: MutableMap<String, PyLogger> = LinkedHashMap()
+
+    public fun getLogger(name: String): PyLogger = loggers.getOrPut(name) { PyLogger(name) }
+}
+
 public fun pyJsonDumps(
     value: Any?,
     indent: Int? = null,

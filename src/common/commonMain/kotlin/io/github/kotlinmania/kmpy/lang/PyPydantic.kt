@@ -173,7 +173,7 @@ public fun <E : PyValueEnum<*>> pyOptionalEnum(
     typeName: String,
 ): E? = if (raw == null) null else pyRequireEnum(entries, raw, field, typeName)
 
-public fun <E : PyValueEnum<String>> pyRequireEnumOrString(
+public fun <E : PyValueEnum<*>> pyRequireEnumOrString(
     entries: List<E>,
     raw: Any?,
     field: String,
@@ -188,7 +188,7 @@ public fun <E : PyValueEnum<String>> pyRequireEnumOrString(
         ?: throw PyValidationException("Field '$field' expected $typeName or String, got $raw")
 }
 
-public fun <E : PyValueEnum<String>> pyOptionalEnumOrString(
+public fun <E : PyValueEnum<*>> pyOptionalEnumOrString(
     entries: List<E>,
     raw: Any?,
     field: String,
