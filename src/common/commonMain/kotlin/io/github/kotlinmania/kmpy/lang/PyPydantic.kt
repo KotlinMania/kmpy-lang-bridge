@@ -1,0 +1,182 @@
+package io.github.kotlinmania.kmpy.lang
+
+public class PyValidationException(
+    message: String,
+) : IllegalArgumentException(message)
+
+public interface PyValueEnum<T> {
+    public val value: T
+}
+
+public interface PyModelDumpable {
+    public fun modelDump(
+        byAlias: Boolean = false,
+        excludeNone: Boolean = false,
+    ): Map<String, Any?>
+}
+
+public fun pyAliasName(rawName: String): String =
+    when {
+        rawName.startsWith("at_") -> "@${rawName.substring(3)}"
+        rawName == "from_" -> "from"
+        else -> pyToCamel(rawName)
+    }
+
+public fun pyDumpValue(
+    value: Any?,
+    byAlias: Boolean,
+    excludeNone: Boolean,
+): Any? =
+    when (value) {
+        null -> null
+        is PyModelDumpable -> value.modelDump(byAlias = byAlias, excludeNone = excludeNone)
+        is PyValueEnum<*> -> value.value
+        is List<*> -> value.map { pyDumpValue(it, byAlias, excludeNone) }
+        is Map<*, *> -> value.entries.associate { (k, v) -> k to pyDumpValue(v, byAlias, excludeNone) }
+        else -> value
+    }
+
+public fun pyLookupField(
+    data: Map<String, Any?>,
+    rawName: String,
+    aliasName: String = pyAliasName(rawName),
+): Pair<Boolean, Any?> =
+    when {
+        aliasName in data -> true to data[aliasName]
+        rawName in data -> true to data[rawName]
+        else -> false to null
+    }
+
+public fun pyRequireString(
+    raw: Any?,
+    field: String,
+): String =
+    raw as? String
+        ?: throw PyValidationException("Field '$field' expected String, got ${raw?.let { it::class.simpleName } ?: "null"}")
+
+public fun pyOptionalString(
+    raw: Any?,
+    field: String,
+): String? = if (raw == null) null else pyRequireString(raw, field)
+
+public fun pyRequireInt(
+    raw: Any?,
+    field: String,
+): Int =
+    when (raw) {
+        is Int -> raw
+        is Long -> raw.toInt()
+        else -> throw PyValidationException("Field '$field' expected Int, got ${raw?.let { it::class.simpleName } ?: "null"}")
+    }
+
+public fun pyOptionalInt(
+    raw: Any?,
+    field: String,
+): Int? = if (raw == null) null else pyRequireInt(raw, field)
+
+public fun pyRequireBool(
+    raw: Any?,
+    field: String,
+): Boolean =
+    raw as? Boolean
+        ?: throw PyValidationException("Field '$field' expected Boolean, got ${raw?.let { it::class.simpleName } ?: "null"}")
+
+public fun pyOptionalBool(
+    raw: Any?,
+    field: String,
+): Boolean? = if (raw == null) null else pyRequireBool(raw, field)
+
+public fun pyRequireDouble(
+    raw: Any?,
+    field: String,
+): Double =
+    when (raw) {
+        is Double -> raw
+        is Float -> raw.toDouble()
+        is Int -> raw.toDouble()
+        is Long -> raw.toDouble()
+        else -> throw PyValidationException("Field '$field' expected Double, got ${raw?.let { it::class.simpleName } ?: "null"}")
+    }
+
+public fun pyOptionalDouble(
+    raw: Any?,
+    field: String,
+): Double? = if (raw == null) null else pyRequireDouble(raw, field)
+
+public fun pyRequireMap(
+    raw: Any?,
+    field: String,
+): Map<String, Any?> {
+    val map =
+        raw as? Map<*, *>
+            ?: throw PyValidationException("Field '$field' expected Map, got ${raw?.let { it::class.simpleName } ?: "null"}")
+    val out = LinkedHashMap<String, Any?>()
+    for ((k, v) in map) {
+        val key =
+            k as? String
+                ?: throw PyValidationException("Field '$field' expected String map key, got ${k?.let { it::class.simpleName } ?: "null"}")
+        out[key] = v
+    }
+    return out
+}
+
+public fun pyOptionalMap(
+    raw: Any?,
+    field: String,
+): Map<String, Any?>? = if (raw == null) null else pyRequireMap(raw, field)
+
+public fun pyRequireList(
+    raw: Any?,
+    field: String,
+): List<Any?> {
+    val list =
+        raw as? List<*>
+            ?: throw PyValidationException("Field '$field' expected List, got ${raw?.let { it::class.simpleName } ?: "null"}")
+    return list.map { it }
+}
+
+public fun pyOptionalList(
+    raw: Any?,
+    field: String,
+): List<Any?>? = if (raw == null) null else pyRequireList(raw, field)
+
+public fun <E : PyValueEnum<*>> pyRequireEnum(
+    entries: List<E>,
+    raw: Any?,
+    field: String,
+    typeName: String,
+): E {
+    for (entry in entries) {
+        if (raw == entry || raw == entry.value) {
+            return entry
+        }
+    }
+    throw PyValidationException("Field '$field' expected $typeName, got $raw")
+}
+
+public fun <E : PyValueEnum<*>> pyOptionalEnum(
+    entries: List<E>,
+    raw: Any?,
+    field: String,
+    typeName: String,
+): E? = if (raw == null) null else pyRequireEnum(entries, raw, field, typeName)
+
+public inline fun <reified T : Any> pyRequireModel(
+    raw: Any?,
+    field: String,
+    typeName: String,
+    validator: (Map<String, Any?>) -> T,
+): T {
+    if (raw is Map<*, *>) {
+        return validator(pyRequireMap(raw, field))
+    }
+    return raw as? T
+        ?: throw PyValidationException("Field '$field' expected $typeName, got ${raw?.let { it::class.simpleName } ?: "null"}")
+}
+
+public inline fun <reified T : Any> pyOptionalModel(
+    raw: Any?,
+    field: String,
+    typeName: String,
+    validator: (Map<String, Any?>) -> T,
+): T? = if (raw == null) null else pyRequireModel(raw, field, typeName, validator)
