@@ -36,6 +36,18 @@ public fun pyDumpValue(
         else -> value
     }
 
+public fun pyPutDump(
+    target: MutableMap<String, Any?>,
+    key: String,
+    rawValue: Any?,
+    byAlias: Boolean,
+    excludeNone: Boolean,
+) {
+    if (!excludeNone || rawValue != null) {
+        target[key] = pyDumpValue(rawValue, byAlias, excludeNone)
+    }
+}
+
 public fun pyLookupField(
     data: Map<String, Any?>,
     rawName: String,
