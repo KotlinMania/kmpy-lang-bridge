@@ -144,7 +144,7 @@ public fun pyRequireList(
     val list =
         raw as? List<*>
             ?: throw PyValidationException("Field '$field' expected List, got ${raw?.let { it::class.simpleName } ?: "null"}")
-    return list.map { it }
+    return list.toList()
 }
 
 public fun pyOptionalList(
@@ -172,6 +172,28 @@ public fun <E : PyValueEnum<*>> pyOptionalEnum(
     field: String,
     typeName: String,
 ): E? = if (raw == null) null else pyRequireEnum(entries, raw, field, typeName)
+
+public fun <E : PyValueEnum<String>> pyRequireEnumOrString(
+    entries: List<E>,
+    raw: Any?,
+    field: String,
+    typeName: String,
+): Any {
+    for (entry in entries) {
+        if (raw == entry || raw == entry.value) {
+            return entry
+        }
+    }
+    return raw as? String
+        ?: throw PyValidationException("Field '$field' expected $typeName or String, got $raw")
+}
+
+public fun <E : PyValueEnum<String>> pyOptionalEnumOrString(
+    entries: List<E>,
+    raw: Any?,
+    field: String,
+    typeName: String,
+): Any? = if (raw == null) null else pyRequireEnumOrString(entries, raw, field, typeName)
 
 public inline fun <reified T : Any> pyRequireModel(
     raw: Any?,

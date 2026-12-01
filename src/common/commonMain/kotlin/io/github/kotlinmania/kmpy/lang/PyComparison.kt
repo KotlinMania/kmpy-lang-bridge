@@ -29,7 +29,9 @@ public interface PyObject {
     public val pyType: PyType
 }
 
-public enum class PyCompareOp(public val symbol: String) {
+public enum class PyCompareOp(
+    public val symbol: String,
+) {
     LT("<"),
     LE("<="),
     EQ("=="),
@@ -39,19 +41,22 @@ public enum class PyCompareOp(public val symbol: String) {
     ;
 
     public val reflected: PyCompareOp
-        get() = when (this) {
-            LT -> GT
-            LE -> GE
-            EQ -> EQ
-            NE -> NE
-            GT -> LT
-            GE -> LE
-        }
+        get() =
+            when (this) {
+                LT -> GT
+                LE -> GE
+                EQ -> EQ
+                NE -> NE
+                GT -> LT
+                GE -> LE
+            }
 }
 
 public sealed interface PyComparison {
     /** Rich comparison hooks can return arbitrary values, not just Booleans. */
-    public data class Value(public val value: Any?) : PyComparison
+    public data class Value(
+        public val value: Any?,
+    ) : PyComparison
 
     /** The Python protocol result telling the dispatcher to try the other operand. */
     public data object Declined : PyComparison
@@ -62,7 +67,9 @@ public interface PyRichComparison : PyObject {
     public fun pyCompare(op: PyCompareOp, other: PyObject): PyComparison
 }
 
-public class PyTypeError(message: String) : RuntimeException(message)
+public class PyTypeError(
+    message: String,
+) : RuntimeException(message)
 
 /**
  * Dispatches the six rich comparison operators for translated objects.

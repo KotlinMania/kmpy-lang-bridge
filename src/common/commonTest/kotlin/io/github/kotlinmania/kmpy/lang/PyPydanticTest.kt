@@ -73,4 +73,21 @@ class PyPydanticTest {
         assertFailsWith<PyValidationException> { pyRequireEnum(SampleKind.entries, "gamma", "kind", "SampleKind") }
         assertFailsWith<PyValidationException> { pyRequireModel("bad", "child", "SampleChild", SampleChild::modelValidate) }
     }
+
+    @Test
+    fun enumOrStringCoercesKnownValuesAndPreservesUnknownStrings() {
+        assertEquals(SampleKind.ALPHA, pyRequireEnumOrString(SampleKind.entries, SampleKind.ALPHA, "kind", "SampleKind"))
+        assertEquals(SampleKind.BETA, pyRequireEnumOrString(SampleKind.entries, "beta", "kind", "SampleKind"))
+        assertEquals("futureKind", pyRequireEnumOrString(SampleKind.entries, "futureKind", "kind", "SampleKind"))
+        assertNull(pyOptionalEnumOrString(SampleKind.entries, null, "kind", "SampleKind"))
+        assertEquals(SampleKind.BETA, pyOptionalEnumOrString(SampleKind.entries, "beta", "kind", "SampleKind"))
+        assertEquals("futureKind", pyOptionalEnumOrString(SampleKind.entries, "futureKind", "kind", "SampleKind"))
+
+        assertFailsWith<PyValidationException> {
+            pyRequireEnumOrString(SampleKind.entries, null, "kind", "SampleKind")
+        }
+        assertFailsWith<PyValidationException> {
+            pyRequireEnumOrString(SampleKind.entries, 42, "kind", "SampleKind")
+        }
+    }
 }

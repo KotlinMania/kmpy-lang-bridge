@@ -9,7 +9,9 @@ import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
 class PyComparisonTest {
-    private class Opaque(override val pyType: PyType) : PyObject
+    private class Opaque(
+        override val pyType: PyType,
+    ) : PyObject
 
     private class Operand(
         override val pyType: PyType,
@@ -27,11 +29,12 @@ class PyComparisonTest {
     fun reflectedLessThanReachesRightGreaterThan() {
         val trace = mutableListOf<String>()
         val number = Operand(PyType("Number"), "number", trace) { _, _ -> PyComparison.Declined }
-        val infinity = Operand(PyType("Infinity"), "infinity", trace) { op, other ->
-            assertEquals(PyCompareOp.GT, op)
-            assertSame(number, other)
-            PyComparison.Value(true)
-        }
+        val infinity =
+            Operand(PyType("Infinity"), "infinity", trace) { op, other ->
+                assertEquals(PyCompareOp.GT, op)
+                assertSame(number, other)
+                PyComparison.Value(true)
+            }
         assertEquals(true, pyCompare(number, PyCompareOp.LT, infinity))
         assertEquals(listOf("number:LT", "infinity:GT"), trace)
     }
@@ -98,9 +101,10 @@ class PyComparisonTest {
         val trace = mutableListOf<String>()
         val type = PyType("A")
         val marker = Opaque(type)
-        val left = Operand(type, "left", trace) { op, _ ->
-            PyComparison.Value(if (op == PyCompareOp.LT) marker else null)
-        }
+        val left =
+            Operand(type, "left", trace) { op, _ ->
+                PyComparison.Value(if (op == PyCompareOp.LT) marker else null)
+            }
         assertSame(marker, pyCompare(left, PyCompareOp.LT, marker))
         assertNull(pyCompare(left, PyCompareOp.EQ, marker))
     }
