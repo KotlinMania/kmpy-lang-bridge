@@ -16,7 +16,7 @@ public open class PyLogFilter {
 public open class PyLogFormatter {
     public open fun format(record: PyLogRecord): String = record.getMessage()
 
-    public open fun formatException(excInfo: Throwable): String = excInfo.stackTraceToString()
+    public open fun formatException(excInfo: Throwable?): String = excInfo?.stackTraceToString().orEmpty()
 }
 
 public fun pyJsonDumps(
