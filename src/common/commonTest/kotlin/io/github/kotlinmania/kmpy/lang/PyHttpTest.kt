@@ -11,7 +11,7 @@ import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
-private fun <T> runSuspendBlocking(block: suspend () -> T): T {
+internal fun <T> runSuspendBlocking(block: suspend () -> T): T {
     var outcome: Result<T>? = null
     block.startCoroutine(
         object : Continuation<T> {

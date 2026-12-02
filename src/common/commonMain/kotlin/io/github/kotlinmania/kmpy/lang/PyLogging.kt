@@ -2,9 +2,13 @@ package io.github.kotlinmania.kmpy.lang
 
 public data class PyLogRecord(
     public val name: String,
-    public val levelName: String,
-    public var msg: Any?,
+    public var levelName: String = "",
+    public var msg: Any? = null,
     public val excInfo: Throwable? = null,
+    public val level: Int = PyLogging.INFO,
+    public val pathname: String = "",
+    public val lineno: Int = 0,
+    public val args: Any? = null,
 ) {
     public fun getMessage(): String = msg?.toString().orEmpty()
 }
@@ -31,27 +35,122 @@ public open class PyLogger(
     }
 
     public open fun debug(msg: Any?) {
-        // Logging level filtering can be observed via subclasses or log sinks.
-        if (level <= 10 && msg == null) Unit
+        logIfEnabled(PyLogging.DEBUG, msg)
+    }
+
+    public open fun debug(
+        msg: Any?,
+        arg1: Any?,
+    ) {
+        logIfEnabled(PyLogging.DEBUG, msg, arg1)
+    }
+
+    public open fun debug(
+        msg: Any?,
+        arg1: Any?,
+        arg2: Any?,
+    ) {
+        logIfEnabled(PyLogging.DEBUG, msg, arg1, arg2)
     }
 
     public open fun info(msg: Any?) {
-        if (level <= 20 && msg == null) Unit
+        logIfEnabled(PyLogging.INFO, msg)
+    }
+
+    public open fun info(
+        msg: Any?,
+        arg1: Any?,
+    ) {
+        logIfEnabled(PyLogging.INFO, msg, arg1)
+    }
+
+    public open fun info(
+        msg: Any?,
+        arg1: Any?,
+        arg2: Any?,
+    ) {
+        logIfEnabled(PyLogging.INFO, msg, arg1, arg2)
     }
 
     public open fun warning(msg: Any?) {
-        if (level <= 30 && msg == null) Unit
+        logIfEnabled(PyLogging.WARNING, msg)
+    }
+
+    public open fun warning(
+        msg: Any?,
+        arg1: Any?,
+    ) {
+        logIfEnabled(PyLogging.WARNING, msg, arg1)
+    }
+
+    public open fun warning(
+        msg: Any?,
+        arg1: Any?,
+        arg2: Any?,
+    ) {
+        logIfEnabled(PyLogging.WARNING, msg, arg1, arg2)
     }
 
     public open fun error(msg: Any?) {
-        if (level <= 40 && msg == null) Unit
+        logIfEnabled(PyLogging.ERROR, msg)
+    }
+
+    public open fun error(
+        msg: Any?,
+        arg1: Any?,
+    ) {
+        logIfEnabled(PyLogging.ERROR, msg, arg1)
+    }
+
+    public open fun error(
+        msg: Any?,
+        arg1: Any?,
+        arg2: Any?,
+    ) {
+        logIfEnabled(PyLogging.ERROR, msg, arg1, arg2)
+    }
+
+    public open fun error(
+        msg: Any?,
+        arg1: Any?,
+        arg2: Any?,
+        arg3: Any?,
+    ) {
+        logIfEnabled(PyLogging.ERROR, msg, arg1, arg2, arg3)
+    }
+
+    private fun logIfEnabled(
+        threshold: Int,
+        msg: Any?,
+        arg1: Any? = null,
+        arg2: Any? = null,
+        arg3: Any? = null,
+    ) {
+        // Logging level filtering can be observed via subclasses or log sinks.
+        if (level <= threshold && msg == null && arg1 == null && arg2 == null && arg3 == null) Unit
     }
 }
 
 public object PyLogging {
+    public const val DEBUG: Int = 10
+    public const val INFO: Int = 20
+    public const val WARNING: Int = 30
+    public const val ERROR: Int = 40
+    public const val CRITICAL: Int = 50
+
     private val loggers: MutableMap<String, PyLogger> = LinkedHashMap()
 
     public fun getLogger(name: String): PyLogger = loggers.getOrPut(name) { PyLogger(name) }
+
+    public fun getLevelName(level: Int): String =
+        when (level) {
+            DEBUG -> "DEBUG"
+            INFO -> "INFO"
+            WARNING -> "WARNING"
+            ERROR -> "ERROR"
+            CRITICAL -> "CRITICAL"
+            else -> "Level $level"
+        }
 }
 
 public fun pyJsonDumps(

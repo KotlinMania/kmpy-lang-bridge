@@ -1,0 +1,136 @@
+package io.github.kotlinmania.kmpy.lang
+
+public interface PyNamedObject {
+    public val pyName: String
+    public val pyQualName: String
+        get() = pyName
+}
+
+public open class PyTypeObject(
+    public override val pyName: String,
+    public var init: (Any?, List<Any?>, Map<String, Any?>) -> Unit = { _, _, _ -> },
+) : PyNamedObject
+
+public interface PyVarargCallable {
+    public fun call(
+        args: List<Any?> = emptyList(),
+        kwargs: Map<String, Any?> = emptyMap(),
+    ): Any?
+}
+
+public interface PyAsyncVarargCallable {
+    public suspend fun call(
+        args: List<Any?> = emptyList(),
+        kwargs: Map<String, Any?> = emptyMap(),
+    ): Any?
+}
+
+public fun pyGetAttr(
+    obj: Any?,
+    name: String,
+    defaultValue: Any? = null,
+): Any? =
+    when (obj) {
+        is PyNamedObject ->
+            when (name) {
+                "__qualname__" -> obj.pyQualName
+                "__name__" -> obj.pyName
+                else -> defaultValue
+            }
+        else -> defaultValue
+    }
+
+public fun pyIsType(obj: Any?): Boolean = obj is PyTypeObject
+
+public fun pyIsCoroutineFunction(obj: Any?): Boolean = obj is PyAsyncVarargCallable
+
+@Suppress("UNCHECKED_CAST")
+public fun pyCallVararg(
+    obj: Any?,
+    args: List<Any?> = emptyList(),
+    kwargs: Map<String, Any?> = emptyMap(),
+): Any? =
+    when (obj) {
+        is PyVarargCallable -> obj.call(args, kwargs)
+        is Function0<*> -> obj.invoke()
+        is Function1<*, *> -> (obj as (Any?) -> Any?).invoke(args.firstOrNull())
+        is Function2<*, *, *> -> (obj as (List<Any?>, Map<String, Any?>) -> Any?).invoke(args, kwargs)
+        else -> throw IllegalArgumentException("Object is not callable: $obj")
+    }
+
+public open class PyWarning(
+    message: String? = null,
+) : RuntimeException(message)
+
+public open class PyFutureWarning(
+    message: String? = null,
+) : PyWarning(message)
+
+public class PyWarningRecord(
+    public val warning: PyWarning,
+) {
+    public val message: String
+        get() = warning.message.orEmpty()
+}
+
+internal data class PyWarningFilterEntry(
+    val action: String,
+    val messageRegex: Regex?,
+    val categoryMatcher: (PyWarning) -> Boolean,
+)
+
+public object PyWarnings {
+    private val filters: MutableList<PyWarningFilterEntry> = mutableListOf()
+    private val recorders: MutableList<MutableList<PyWarningRecord>?> = mutableListOf()
+
+    public fun warn(warning: PyWarning) {
+        val text = warning.message.orEmpty()
+        for (entry in filters) {
+            if (!entry.categoryMatcher(warning)) continue
+            val matchesMessage = entry.messageRegex == null || entry.messageRegex.containsMatchIn(text)
+            if (matchesMessage && entry.action == "ignore") {
+                return
+            }
+            if (matchesMessage && entry.action == "always") {
+                break
+            }
+        }
+        recorders.lastOrNull()?.add(PyWarningRecord(warning))
+    }
+
+    public fun simplefilter(action: String) {
+        filters.add(0, PyWarningFilterEntry(action = action, messageRegex = null, categoryMatcher = { true }))
+    }
+
+    public fun filterwarnings(
+        action: String,
+        message: String = "",
+        categoryMatcher: (PyWarning) -> Boolean = { true },
+    ) {
+        val regex = if (message.isEmpty()) null else Regex(message)
+        filters.add(0, PyWarningFilterEntry(action = action, messageRegex = regex, categoryMatcher = categoryMatcher))
+    }
+
+    public inline fun <reified T : PyWarning> filterwarningsFor(
+        action: String,
+        message: String = "",
+    ) {
+        filterwarnings(action = action, message = message, categoryMatcher = { w -> w is T })
+    }
+
+    public fun <T> catchWarnings(
+        record: Boolean = false,
+        block: (List<PyWarningRecord>) -> T,
+    ): T {
+        val previousFilters = filters.toList()
+        val recorded = mutableListOf<PyWarningRecord>()
+        recorders.add(if (record) recorded else null)
+        return try {
+            block(recorded)
+        } finally {
+            recorders.removeAt(recorders.lastIndex)
+            filters.clear()
+            filters.addAll(previousFilters)
+        }
+    }
+}

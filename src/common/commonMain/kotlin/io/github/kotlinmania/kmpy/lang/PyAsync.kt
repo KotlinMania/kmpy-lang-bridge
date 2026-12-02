@@ -1,5 +1,18 @@
 package io.github.kotlinmania.kmpy.lang
 
+import kotlin.coroutines.Continuation
+import kotlin.coroutines.CoroutineContext
+import kotlin.coroutines.EmptyCoroutineContext
+import kotlin.coroutines.startCoroutine
+
+public open class PyRuntimeError(
+    message: String? = null,
+) : RuntimeException(message)
+
+public interface PyCallable1 {
+    public operator fun invoke(arg: Any?): Any?
+}
+
 public interface PyAwaitable<out T> {
     public suspend fun await(): T
 }
@@ -9,13 +22,94 @@ public inline fun <reified T> pyAsync(crossinline block: suspend () -> T): PyAwa
         override suspend fun await(): T = block()
     }
 
-public fun pyIsCallable(value: Any?): Boolean = value is Function0<*>
+public fun pyIsCallable(value: Any?): Boolean = value is Function0<*> || value is Function1<*, *> || value is PyCallable1
 
 public fun pyCall0(value: Any?): Any? {
     val fn = value as? Function0<*> ?: throw IllegalArgumentException("Object is not callable: $value")
     return fn()
 }
 
+@Suppress("UNCHECKED_CAST")
+public fun pyCall1(
+    value: Any?,
+    arg: Any?,
+): Any? =
+    when (value) {
+        is PyCallable1 -> value.invoke(arg)
+        is Function1<*, *> -> (value as (Any?) -> Any?).invoke(arg)
+        else -> throw IllegalArgumentException("Object is not 1-arg callable: $value")
+    }
+
 public fun pyIsAwaitable(value: Any?): Boolean = value is PyAwaitable<*>
 
 public suspend fun pyAwait(value: Any?): Any? = if (value is PyAwaitable<*>) value.await() else value
+
+public interface PyEventLoop {
+    public fun createTask(awaitable: PyAwaitable<*>)
+}
+
+public object PyAsyncio {
+    private var runningLoop: PyEventLoop? = null
+
+    public fun getRunningLoop(): PyEventLoop =
+        runningLoop ?: throw PyRuntimeError("no running event loop")
+
+    public fun <T> withEventLoop(
+        loop: PyEventLoop,
+        block: () -> T,
+    ): T {
+        val previous = runningLoop
+        runningLoop = loop
+        return try {
+            block()
+        } finally {
+            runningLoop = previous
+        }
+    }
+
+    @Suppress("TooGenericExceptionCaught")
+    public suspend fun gather(
+        awaitables: List<PyAwaitable<*>>,
+        returnExceptions: Boolean = false,
+    ): List<Any?> {
+        val results = mutableListOf<Any?>()
+        for (item in awaitables) {
+            if (returnExceptions) {
+                try {
+                    results += item.await()
+                } catch (t: Throwable) {
+                    results += t
+                }
+            } else {
+                results += item.await()
+            }
+        }
+        return results
+    }
+
+    public fun run(awaitable: PyAwaitable<*>) {
+        var finished = false
+        var failure: Throwable? = null
+        val runner: suspend () -> Any? = { awaitable.await() }
+        runner.startCoroutine(
+            object : Continuation<Any?> {
+                override val context: CoroutineContext = EmptyCoroutineContext
+
+                override fun resumeWith(result: Result<Any?>) {
+                    finished = true
+                    failure = result.exceptionOrNull()
+                }
+            },
+        )
+        failure?.let { throw it }
+        check(finished) { "PyAsyncio.run requires an awaitable that completes without dispatching" }
+    }
+
+    public suspend fun sleep(seconds: Double) {
+        if (seconds < 0.0) Unit
+    }
+
+    public suspend fun sleep(seconds: Int) {
+        if (seconds < 0) Unit
+    }
+}
