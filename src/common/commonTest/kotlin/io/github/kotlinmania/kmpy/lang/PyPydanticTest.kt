@@ -31,6 +31,32 @@ private data class SampleChild(
     }
 }
 
+private data class SampleOtherChild(
+    val code: Int,
+) : PyModelDumpable {
+    override fun modelDump(
+        byAlias: Boolean,
+        excludeNone: Boolean,
+    ): Map<String, Any?> = mapOf("code" to code)
+
+    companion object {
+        fun modelValidate(data: Map<String, Any?>): SampleOtherChild {
+            val (present, rawCode) = pyLookupField(data, "code")
+            if (!present) throw PyValidationException("Missing required field: code")
+            return SampleOtherChild(code = pyRequireInt(rawCode, "code"))
+        }
+    }
+}
+
+private data class SampleTypedModel(
+    val type: String,
+) : PyModelDumpable {
+    override fun modelDump(
+        byAlias: Boolean,
+        excludeNone: Boolean,
+    ): Map<String, Any?> = mapOf("type" to type)
+}
+
 class PyPydanticTest {
     @Test
     fun aliasNameAndLookupHandlePrefixDunderAndCamelCase() {
@@ -89,5 +115,58 @@ class PyPydanticTest {
         assertFailsWith<PyValidationException> {
             pyRequireEnumOrString(SampleKind.entries, 42, "kind", "SampleKind")
         }
+    }
+
+    @Test
+    fun literalStringModelUnion2AndPyGetAttrWorkAsExpected() {
+        val allowed = listOf("start", "stop")
+        assertEquals("start", pyRequireLiteralString("start", "planType", allowed))
+        assertNull(pyOptionalLiteralString(null, "planType", allowed))
+        assertEquals("stop", pyOptionalLiteralString("stop", "planType", allowed))
+        assertFailsWith<PyValidationException> {
+            pyRequireLiteralString("unknown", "planType", allowed)
+        }
+
+        val first =
+            pyRequireModelUnion2(
+                mapOf("title" to "hi"),
+                "item",
+                "SampleChild | SampleOtherChild",
+                SampleChild::modelValidate,
+                SampleOtherChild::modelValidate,
+            )
+        assertEquals(SampleChild("hi"), first)
+
+        val second =
+            pyOptionalModelUnion2(
+                mapOf("code" to 7),
+                "item",
+                "SampleChild | SampleOtherChild",
+                SampleChild::modelValidate,
+                SampleOtherChild::modelValidate,
+            )
+        assertEquals(SampleOtherChild(7), second)
+        assertNull(
+            pyOptionalModelUnion2(
+                null,
+                "item",
+                "SampleChild | SampleOtherChild",
+                SampleChild::modelValidate,
+                SampleOtherChild::modelValidate,
+            ),
+        )
+        assertFailsWith<PyValidationException> {
+            pyRequireModelUnion2(
+                mapOf("other" to true),
+                "item",
+                "SampleChild | SampleOtherChild",
+                SampleChild::modelValidate,
+                SampleOtherChild::modelValidate,
+            )
+        }
+
+        val typed = SampleTypedModel("customType")
+        assertEquals("customType", pyGetAttr(typed, "type"))
+        assertEquals("fallback", pyGetAttr(typed, "missing", defaultValue = "fallback"))
     }
 }

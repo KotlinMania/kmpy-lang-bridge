@@ -214,3 +214,60 @@ public inline fun <reified T : Any> pyOptionalModel(
     typeName: String,
     validator: (Map<String, Any?>) -> T,
 ): T? = if (raw == null) null else pyRequireModel(raw, field, typeName, validator)
+
+public fun pyRequireLiteralString(
+    raw: Any?,
+    field: String,
+    allowed: List<String>,
+): String {
+    val value = pyRequireString(raw, field)
+    if (value !in allowed) {
+        throw PyValidationException("Field '$field' expected one of $allowed, got '$value'")
+    }
+    return value
+}
+
+public fun pyOptionalLiteralString(
+    raw: Any?,
+    field: String,
+    allowed: List<String>,
+): String? = if (raw == null) null else pyRequireLiteralString(raw, field, allowed)
+
+public inline fun <reified A : Any, reified B : Any> pyRequireModelUnion2(
+    raw: Any?,
+    field: String,
+    typeName: String,
+    validateA: (Map<String, Any?>) -> A,
+    validateB: (Map<String, Any?>) -> B,
+): Any {
+    if (raw is Map<*, *>) {
+        val map = pyRequireMap(raw, field)
+        return try {
+            validateA(map)
+        } catch (firstFailure: PyValidationException) {
+            try {
+                validateB(map)
+            } catch (secondFailure: PyValidationException) {
+                throw PyValidationException(
+                    "Field '$field' expected $typeName: ${firstFailure.message}; ${secondFailure.message}",
+                )
+            }
+        }
+    }
+    return when (raw) {
+        is A -> raw
+        is B -> raw
+        else ->
+            throw PyValidationException(
+                "Field '$field' expected $typeName, got ${raw?.let { it::class.simpleName } ?: "null"}",
+            )
+    }
+}
+
+public inline fun <reified A : Any, reified B : Any> pyOptionalModelUnion2(
+    raw: Any?,
+    field: String,
+    typeName: String,
+    validateA: (Map<String, Any?>) -> A,
+    validateB: (Map<String, Any?>) -> B,
+): Any? = if (raw == null) null else pyRequireModelUnion2(raw, field, typeName, validateA, validateB)

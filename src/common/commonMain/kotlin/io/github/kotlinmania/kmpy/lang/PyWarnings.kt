@@ -37,6 +37,12 @@ public fun pyGetAttr(
                 "__name__" -> obj.pyName
                 else -> defaultValue
             }
+        is PyModelDumpable ->
+            if (name == "type") {
+                obj.modelDump(byAlias = true)["type"] ?: defaultValue
+            } else {
+                defaultValue
+            }
         else -> defaultValue
     }
 
