@@ -137,6 +137,32 @@ public fun pyOptionalMap(
     field: String,
 ): Map<String, Any?>? = if (raw == null) null else pyRequireMap(raw, field)
 
+public fun pyTruth(value: Any?): Boolean =
+    when (value) {
+        null -> false
+        is Boolean -> value
+        is Int -> value != 0
+        is Long -> value != 0L
+        is Double -> value != 0.0
+        is Float -> value != 0.0f
+        is String -> value.isNotEmpty()
+        is ByteArray -> value.isNotEmpty()
+        is Collection<*> -> value.isNotEmpty()
+        is Map<*, *> -> value.isNotEmpty()
+        else -> true
+    }
+
+private const val UNSIGNED_BYTE_MASK: Int = 0xFF
+
+public fun pyAsIterable(value: Any?): Iterable<Any?> =
+    when (value) {
+        is Iterable<*> -> value
+        is ByteArray -> value.map { it.toInt() and UNSIGNED_BYTE_MASK }
+        is String -> value.map { it.toString() }
+        is Map<*, *> -> value.keys
+        else -> throw IllegalArgumentException("Object is not iterable: $value")
+    }
+
 public fun pyRequireList(
     raw: Any?,
     field: String,

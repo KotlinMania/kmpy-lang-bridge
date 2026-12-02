@@ -23,12 +23,16 @@ public class PyBytesIO(
 public class PyJsonDecodeError(
     message: String,
     public val pos: Int,
-) : RuntimeException(message)
+) : IllegalArgumentException(message)
 
-public fun pyJsonLoads(text: String): Any? = JsonDecoder(text).parseRoot()
+public fun pyJsonLoads(
+    text: String,
+    parseInt: ((String) -> Any?)? = null,
+): Any? = JsonDecoder(text, parseInt).parseRoot()
 
 private class JsonDecoder(
     private val src: String,
+    private val parseInt: ((String) -> Any?)?,
 ) {
     private var index: Int = 0
 
@@ -46,24 +50,138 @@ private class JsonDecoder(
     }
 
     private fun skipWs() {
-        while (index < src.length && src[index] in charArrayOf(' ', '\t', '\r', '\n')) {
-            index++
+        while (index < src.length) {
+            val ch = src[index]
+            if (ch == ' ' || ch == '\t' || ch == '\r' || ch == '\n') {
+                index++
+            } else {
+                break
+            }
         }
     }
 
-    private fun parseValue(): Any? {
+    private sealed interface JsonContainer {
+        class Arr(
+            val items: ArrayList<Any?> = ArrayList(),
+        ) : JsonContainer
+
+        class Obj(
+            val map: LinkedHashMap<String, Any?> = LinkedHashMap(),
+            var pendingKey: String = "",
+        ) : JsonContainer
+    }
+
+    private fun readObjectKeyAndColon(obj: JsonContainer.Obj) {
         skipWs()
-        if (index >= src.length) {
-            throw PyJsonDecodeError("Unexpected end of JSON at $index", index)
+        if (index >= src.length || src[index] != '"') {
+            throw PyJsonDecodeError("Expected property name at $index", index)
         }
-        return when (src[index]) {
-            '{' -> parseObject()
-            '[' -> parseArray()
-            '"' -> parseString()
-            't' -> parseLiteral("true", true)
-            'f' -> parseLiteral("false", false)
-            'n' -> parseLiteral("null", null)
-            else -> parseNumber()
+        obj.pendingKey = parseString()
+        skipWs()
+        if (index >= src.length || src[index] != ':') {
+            throw PyJsonDecodeError("Expected ':' at $index", index)
+        }
+        index++
+    }
+
+    private fun parseValue(): Any? {
+        val stack = ArrayList<JsonContainer>()
+        while (true) {
+            skipWs()
+            if (index >= src.length) {
+                throw PyJsonDecodeError("Unexpected end of JSON at $index", index)
+            }
+            var completedValue: Any?
+            when (src[index]) {
+                '{' -> {
+                    index++
+                    skipWs()
+                    if (index < src.length && src[index] == '}') {
+                        index++
+                        completedValue = LinkedHashMap<String, Any?>()
+                    } else {
+                        val obj = JsonContainer.Obj()
+                        readObjectKeyAndColon(obj)
+                        stack.add(obj)
+                        continue
+                    }
+                }
+                '[' -> {
+                    index++
+                    skipWs()
+                    if (index < src.length && src[index] == ']') {
+                        index++
+                        completedValue = ArrayList<Any?>()
+                    } else {
+                        stack.add(JsonContainer.Arr())
+                        continue
+                    }
+                }
+                '"' -> completedValue = parseString()
+                't' -> completedValue = parseLiteral("true", true)
+                'f' -> completedValue = parseLiteral("false", false)
+                'n' -> completedValue = parseLiteral("null", null)
+                'I' -> completedValue = parseLiteral("Infinity", Double.POSITIVE_INFINITY)
+                'N' -> completedValue = parseLiteral("NaN", Double.NaN)
+                '-' ->
+                    completedValue =
+                        if (src.startsWith("-Infinity", index)) {
+                            parseLiteral("-Infinity", Double.NEGATIVE_INFINITY)
+                        } else {
+                            parseNumber()
+                        }
+                else -> completedValue = parseNumber()
+            }
+            var needNextValue = false
+            while (stack.isNotEmpty()) {
+                val top = stack.last()
+                when (top) {
+                    is JsonContainer.Arr -> {
+                        top.items += completedValue
+                        skipWs()
+                        if (index >= src.length) {
+                            throw PyJsonDecodeError("Unterminated array at $index", index)
+                        }
+                        when (src[index]) {
+                            ',' -> {
+                                index++
+                                needNextValue = true
+                                break
+                            }
+                            ']' -> {
+                                index++
+                                completedValue = top.items
+                                stack.removeAt(stack.lastIndex)
+                            }
+                            else -> throw PyJsonDecodeError("Expected ',' or ']' at $index", index)
+                        }
+                    }
+                    is JsonContainer.Obj -> {
+                        top.map[top.pendingKey] = completedValue
+                        skipWs()
+                        if (index >= src.length) {
+                            throw PyJsonDecodeError("Unterminated object at $index", index)
+                        }
+                        when (src[index]) {
+                            ',' -> {
+                                index++
+                                readObjectKeyAndColon(top)
+                                needNextValue = true
+                                break
+                            }
+                            '}' -> {
+                                index++
+                                completedValue = top.map
+                                stack.removeAt(stack.lastIndex)
+                            }
+                            else -> throw PyJsonDecodeError("Expected ',' or '}' at $index", index)
+                        }
+                    }
+                }
+            }
+            if (!needNextValue) {
+                return completedValue
+            }
         }
     }
 
@@ -76,66 +194,6 @@ private class JsonDecoder(
         }
         index += literal.length
         return value
-    }
-
-    private fun parseObject(): Map<String, Any?> {
-        index++
-        skipWs()
-        val result = LinkedHashMap<String, Any?>()
-        if (index < src.length && src[index] == '}') {
-            index++
-            return result
-        }
-        while (true) {
-            skipWs()
-            if (index >= src.length || src[index] != '"') {
-                throw PyJsonDecodeError("Expected property name at $index", index)
-            }
-            val key = parseString()
-            skipWs()
-            if (index >= src.length || src[index] != ':') {
-                throw PyJsonDecodeError("Expected ':' at $index", index)
-            }
-            index++
-            result[key] = parseValue()
-            skipWs()
-            if (index >= src.length) {
-                throw PyJsonDecodeError("Unterminated object at $index", index)
-            }
-            when (src[index]) {
-                ',' -> index++
-                '}' -> {
-                    index++
-                    return result
-                }
-                else -> throw PyJsonDecodeError("Expected ',' or '}' at $index", index)
-            }
-        }
-    }
-
-    private fun parseArray(): List<Any?> {
-        index++
-        skipWs()
-        val result = ArrayList<Any?>()
-        if (index < src.length && src[index] == ']') {
-            index++
-            return result
-        }
-        while (true) {
-            result += parseValue()
-            skipWs()
-            if (index >= src.length) {
-                throw PyJsonDecodeError("Unterminated array at $index", index)
-            }
-            when (src[index]) {
-                ',' -> index++
-                ']' -> {
-                    index++
-                    return result
-                }
-                else -> throw PyJsonDecodeError("Expected ',' or ']' at $index", index)
-            }
-        }
     }
 
     private fun parseString(): String {
@@ -185,7 +243,7 @@ private class JsonDecoder(
             ?: throw PyJsonDecodeError("Invalid unicode escape '\\u$hex' at ${index - 4}", index - 4)
     }
 
-    private fun parseNumber(): Number {
+    private fun parseNumber(): Any {
         val start = index
         if (src[index] == '-') index++
         val intStart = index
@@ -216,6 +274,8 @@ private class JsonDecoder(
         val raw = src.substring(start, index)
         return if (isFloat) {
             raw.toDoubleOrNull() ?: throw PyJsonDecodeError("Invalid double at $start", start)
+        } else if (parseInt != null) {
+            parseInt.invoke(raw) ?: 0L
         } else {
             raw.toLongOrNull() ?: raw.toDoubleOrNull() ?: throw PyJsonDecodeError("Invalid integer at $start", start)
         }

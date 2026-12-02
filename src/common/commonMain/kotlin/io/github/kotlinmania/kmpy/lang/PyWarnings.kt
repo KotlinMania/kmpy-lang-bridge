@@ -6,6 +6,10 @@ public interface PyNamedObject {
         get() = pyName
 }
 
+public interface PyDynamicAttrs {
+    public fun pyGetAttrOrNull(name: String): Any?
+}
+
 public open class PyTypeObject(
     public override val pyName: String,
     public var init: (Any?, List<Any?>, Map<String, Any?>) -> Unit = { _, _, _ -> },
@@ -43,6 +47,19 @@ public fun pyGetAttr(
             } else {
                 defaultValue
             }
+        is PyDynamicAttrs -> obj.pyGetAttrOrNull(name) ?: defaultValue
+        is PyHashObject ->
+            when (name) {
+                "digest_size" -> obj.digestSize
+                "name" -> obj.name
+                else -> defaultValue
+            }
+        is PyHashConstructor ->
+            when (name) {
+                "digest_size" -> obj.digestSize
+                "name" -> obj.name
+                else -> defaultValue
+            }
         else -> defaultValue
     }
 
@@ -71,6 +88,24 @@ public open class PyWarning(
 public open class PyFutureWarning(
     message: String? = null,
 ) : PyWarning(message)
+
+public open class PyDeprecationWarning(
+    message: String? = null,
+) : PyWarning(message)
+
+public open class PyUserWarning(
+    message: String? = null,
+) : PyWarning(message)
+
+public open class PyRecursionError(
+    message: String? = null,
+) : RuntimeException(message)
+
+public fun pyUnsupportedOptionalAny(symbol: String, args: List<Any?> = emptyList()): Any? =
+    throw UnsupportedOperationException("Optional dependency '$symbol' is not available (args=${args.size})")
+
+public fun pyUnsupportedOptionalInt(symbol: String, args: List<Any?> = emptyList()): Int =
+    throw UnsupportedOperationException("Optional dependency '$symbol' is not available (args=${args.size})")
 
 public class PyWarningRecord(
     public val warning: PyWarning,
@@ -102,6 +137,15 @@ public object PyWarnings {
             }
         }
         recorders.lastOrNull()?.add(PyWarningRecord(warning))
+    }
+
+    public fun warn(
+        message: String,
+        category: (String) -> PyWarning = { msg -> PyUserWarning(msg) },
+        stacklevel: Int = 1,
+    ) {
+        if (stacklevel < 0) return
+        warn(category(message))
     }
 
     public fun simplefilter(action: String) {

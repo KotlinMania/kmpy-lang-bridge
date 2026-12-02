@@ -901,6 +901,9 @@ kotlin {
         }
         val projectNsPath = projectNamespace.replace(".", "/")
         commonMain.dependencies {
+            implementation("io.github.kotlinmania:hmac-kotlin:0.1.3")
+            implementation("io.github.kotlinmania:sha2-kotlin:0.1.3-rustls-context-20261104")
+            implementation("io.github.kotlinmania:constant-time-eq-kotlin:0.1.2")
             commonMainDependencyBundle?.let { implementation(it) }
             commonMainApiDependencyBundle?.let { api(it) }
         }
