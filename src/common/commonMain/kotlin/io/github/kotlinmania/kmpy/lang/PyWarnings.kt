@@ -10,6 +10,27 @@ public interface PyDynamicAttrs {
     public fun pyGetAttrOrNull(name: String): Any?
 }
 
+public interface PyMutableAttrs : PyDynamicAttrs {
+    public fun pySetAttr(
+        name: String,
+        value: Any?,
+    )
+}
+
+public fun pySetAttr(
+    obj: Any?,
+    name: String,
+    value: Any?,
+) {
+    when (obj) {
+        is PyMutableAttrs -> obj.pySetAttr(name, value)
+        else ->
+            throw IllegalArgumentException(
+                "Object does not support setattr('$name'): ${obj?.let { it::class.simpleName } ?: "null"}",
+            )
+    }
+}
+
 public open class PyTypeObject(
     public override val pyName: String,
     public var init: (Any?, List<Any?>, Map<String, Any?>) -> Unit = { _, _, _ -> },
@@ -41,13 +62,20 @@ public fun pyGetAttr(
                 "__name__" -> obj.pyName
                 else -> defaultValue
             }
+        is PyDynamicAttrs -> {
+            val dynamicValue = obj.pyGetAttrOrNull(name)
+            when {
+                dynamicValue != null -> dynamicValue
+                obj is PyModelDumpable && name == "type" -> obj.modelDump(byAlias = true)["type"] ?: defaultValue
+                else -> defaultValue
+            }
+        }
         is PyModelDumpable ->
             if (name == "type") {
                 obj.modelDump(byAlias = true)["type"] ?: defaultValue
             } else {
                 defaultValue
             }
-        is PyDynamicAttrs -> obj.pyGetAttrOrNull(name) ?: defaultValue
         is PyHashObject ->
             when (name) {
                 "digest_size" -> obj.digestSize

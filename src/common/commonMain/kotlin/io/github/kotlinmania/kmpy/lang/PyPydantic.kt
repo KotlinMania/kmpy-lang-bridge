@@ -13,12 +13,19 @@ public interface PyModelDumpable {
         byAlias: Boolean = false,
         excludeNone: Boolean = false,
     ): Map<String, Any?>
+
+    public fun modelDumpJson(
+        byAlias: Boolean = false,
+        excludeNone: Boolean = false,
+    ): String = PyJson.dumps(modelDump(byAlias = byAlias, excludeNone = excludeNone))
 }
 
 public fun pyAliasName(rawName: String): String =
     when {
         rawName.startsWith("at_") -> "@${rawName.substring(3)}"
         rawName == "from_" -> "from"
+        rawName == "ms_teams" -> "msteams"
+        rawName == "choices_data" -> "choices.data"
         else -> pyToCamel(rawName)
     }
 
@@ -297,3 +304,42 @@ public inline fun <reified A : Any, reified B : Any> pyOptionalModelUnion2(
     validateA: (Map<String, Any?>) -> A,
     validateB: (Map<String, Any?>) -> B,
 ): Any? = if (raw == null) null else pyRequireModelUnion2(raw, field, typeName, validateA, validateB)
+
+public inline fun <reified M : Any> pyRequireModelOrScalar(
+    raw: Any?,
+    field: String,
+    validator: (Map<String, Any?>) -> M,
+): Any {
+    if (raw is Map<*, *>) {
+        return validator(pyRequireMap(raw, field))
+    }
+    return raw ?: throw PyValidationException("Field '$field' cannot be null")
+}
+
+public inline fun <reified M : Any> pyOptionalModelOrScalar(
+    raw: Any?,
+    field: String,
+    validator: (Map<String, Any?>) -> M,
+): Any? = if (raw == null) null else pyRequireModelOrScalar(raw, field, validator)
+
+public inline fun <reified M : Any> pyRequireModelOrMap(
+    raw: Any?,
+    field: String,
+    validator: (Map<String, Any?>) -> M,
+): Any {
+    if (raw is Map<*, *>) {
+        val map = pyRequireMap(raw, field)
+        return try {
+            validator(map)
+        } catch (_: PyValidationException) {
+            map
+        }
+    }
+    return raw ?: throw PyValidationException("Field '$field' cannot be null")
+}
+
+public inline fun <reified M : Any> pyOptionalModelOrMap(
+    raw: Any?,
+    field: String,
+    validator: (Map<String, Any?>) -> M,
+): Any? = if (raw == null) null else pyRequireModelOrMap(raw, field, validator)
