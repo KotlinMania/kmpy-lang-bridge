@@ -10,12 +10,12 @@ public interface PyValueEnum<T> {
 
 public interface PyModelDumpable {
     public fun modelDump(
-        byAlias: Boolean = false,
+        byAlias: Boolean = true,
         excludeNone: Boolean = false,
     ): Map<String, Any?>
 
     public fun modelDumpJson(
-        byAlias: Boolean = false,
+        byAlias: Boolean = true,
         excludeNone: Boolean = false,
     ): String = PyJson.dumps(modelDump(byAlias = byAlias, excludeNone = excludeNone))
 }
