@@ -60,6 +60,108 @@ public class PyPattern(
     }
 
     private companion object {
+        private fun findClosingBracket(
+            pattern: String,
+            openIndex: Int,
+        ): Int {
+            var idx = openIndex + 1
+            if (idx < pattern.length && pattern[idx] == '^') idx++
+            if (idx < pattern.length && pattern[idx] == ']') idx++
+            while (idx < pattern.length) {
+                val ch = pattern[idx]
+                if (ch == '\\' && idx + 1 < pattern.length) {
+                    idx += 2
+                    continue
+                }
+                if (ch == ']') return idx
+                idx++
+            }
+            return -1
+        }
+
+        private fun hasStarOrPlusClosingGroup(
+            pattern: String,
+            groupBodyStart: Int,
+        ): Boolean {
+            var depth = 1
+            var idx = groupBodyStart
+            while (idx < pattern.length) {
+                val ch = pattern[idx]
+                if (ch == '\\' && idx + 1 < pattern.length) {
+                    idx += 2
+                    continue
+                }
+                if (ch == '[') {
+                    val close = findClosingBracket(pattern, idx)
+                    if (close < 0) return false
+                    idx = close + 1
+                    continue
+                }
+                when (ch) {
+                    '(' -> depth++
+                    ')' -> {
+                        depth--
+                        if (depth == 0) {
+                            val next = pattern.getOrNull(idx + 1)
+                            return next == '*' || next == '+'
+                        }
+                    }
+                }
+                idx++
+            }
+            return false
+        }
+
+        /**
+         * Avoid JVM `Pattern$Loop` stack overflows on Python-style `(?:[^...]|...)*` loops by
+         * quantifying unquantified negated character-class alternation branches to `[...]+`.
+         */
+        private fun quantifyNegatedCharClassAlternation(pattern: String): String {
+            if (!pattern.contains("(?:[^")) return pattern
+            val out = StringBuilder(pattern.length + 8)
+            var idx = 0
+            while (idx < pattern.length) {
+                if (pattern.startsWith("(?:[^", idx) && hasStarOrPlusClosingGroup(pattern, idx + 3)) {
+                    val closeBracket = findClosingBracket(pattern, idx + 3)
+                    if (closeBracket > idx + 4 && pattern.getOrNull(closeBracket + 1) == '|') {
+                        out.append(pattern, idx, closeBracket + 1)
+                        out.append('+')
+                        idx = closeBracket + 1
+                        continue
+                    }
+                }
+                out.append(pattern[idx])
+                idx++
+            }
+            return out.toString()
+        }
+
+        /**
+         * Remove redundant `\"` / `\'` identity escapes that Kotlin/JS Unicode-mode `RegExp`
+         * rejects as invalid escapes while preserving genuine escaped backslashes (`\\"`).
+         */
+        private fun stripQuoteIdentityEscapes(pattern: String): String {
+            if (!pattern.contains("\\\"") && !pattern.contains("\\'")) return pattern
+            val out = StringBuilder(pattern.length)
+            var idx = 0
+            while (idx < pattern.length) {
+                val ch = pattern[idx]
+                if (ch == '\\' && idx + 1 < pattern.length) {
+                    val next = pattern[idx + 1]
+                    if (next == '"' || next == '\'') {
+                        out.append(next)
+                    } else {
+                        out.append(ch).append(next)
+                    }
+                    idx += 2
+                    continue
+                }
+                out.append(ch)
+                idx++
+            }
+            return out.toString()
+        }
+
         private fun buildKotlinRegex(
             pattern: String,
             flags: Int,
@@ -67,7 +169,8 @@ public class PyPattern(
             val opts = mutableSetOf<RegexOption>()
             if ((flags and PyRegex.IGNORECASE) != 0) opts += RegexOption.IGNORE_CASE
             if ((flags and PyRegex.MULTILINE) != 0) opts += RegexOption.MULTILINE
-            return Regex(pattern, opts)
+            val normalized = quantifyNegatedCharClassAlternation(stripQuoteIdentityEscapes(pattern))
+            return Regex(normalized, opts)
         }
     }
 }

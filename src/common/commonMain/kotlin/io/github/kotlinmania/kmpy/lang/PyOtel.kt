@@ -322,6 +322,34 @@ public data class PyOtelMetricsData(
 public class PyOtelInMemoryMetricReader {
     internal val counters: MutableList<PyOtelInMemoryCounter> = mutableListOf()
     internal val histograms: MutableList<PyOtelInMemoryHistogram> = mutableListOf()
+    private val countersByKey: MutableMap<Triple<String, String?, String>, PyOtelInMemoryCounter> = LinkedHashMap()
+    private val histogramsByKey: MutableMap<Triple<String, String?, String>, PyOtelInMemoryHistogram> = LinkedHashMap()
+
+    internal fun getOrCreateCounter(
+        scopeName: String,
+        scopeVersion: String?,
+        name: String,
+    ): PyOtelInMemoryCounter {
+        val key = Triple(scopeName, scopeVersion, name)
+        return countersByKey.getOrPut(key) {
+            PyOtelInMemoryCounter(scopeName = scopeName, scopeVersion = scopeVersion, name = name).also {
+                counters.add(it)
+            }
+        }
+    }
+
+    internal fun getOrCreateHistogram(
+        scopeName: String,
+        scopeVersion: String?,
+        name: String,
+    ): PyOtelInMemoryHistogram {
+        val key = Triple(scopeName, scopeVersion, name)
+        return histogramsByKey.getOrPut(key) {
+            PyOtelInMemoryHistogram(scopeName = scopeName, scopeVersion = scopeVersion, name = name).also {
+                histograms.add(it)
+            }
+        }
+    }
 
     public fun getMetricsData(): PyOtelMetricsData? {
         val byScope = LinkedHashMap<Pair<String, String?>, MutableList<PyOtelRecordedMetric>>()
@@ -425,21 +453,13 @@ private class PyOtelInMemoryMeter(
         name: String,
         unit: String,
         description: String,
-    ): PyOtelCounter {
-        val counter = PyOtelInMemoryCounter(scopeName = scopeName, scopeVersion = scopeVersion, name = name)
-        reader.counters.add(counter)
-        return counter
-    }
+    ): PyOtelCounter = reader.getOrCreateCounter(scopeName = scopeName, scopeVersion = scopeVersion, name = name)
 
     override fun createHistogram(
         name: String,
         unit: String,
         description: String,
-    ): PyOtelHistogram {
-        val histogram = PyOtelInMemoryHistogram(scopeName = scopeName, scopeVersion = scopeVersion, name = name)
-        reader.histograms.add(histogram)
-        return histogram
-    }
+    ): PyOtelHistogram = reader.getOrCreateHistogram(scopeName = scopeName, scopeVersion = scopeVersion, name = name)
 }
 
 public class PyOtelInMemoryMeterProvider(

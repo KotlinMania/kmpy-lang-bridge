@@ -171,5 +171,34 @@ class PyPhase2BridgePrimitivesTest {
         }
         event.clear()
         assertFalse(event.isSet())
+
+        val counterReader = PyOtelInMemoryMetricReader()
+        val counterProvider = PyOtelInMemoryMeterProvider(listOf(counterReader))
+        PyOtelMetrics.withMeterProvider(counterProvider) {
+            val firstCounter = PyOtelMetrics.getMeter("Microsoft.Teams.Apps", "2.2.1").createCounter("microsoft.teams.handler.unmatched")
+            firstCounter.add(1, mapOf("activity.type" to "invoke"))
+            val secondCounter = PyOtelMetrics.getMeter("Microsoft.Teams.Apps", "2.2.1").createCounter("microsoft.teams.handler.unmatched")
+            secondCounter.add(2, mapOf("activity.type" to "invoke"))
+            val thirdCounter = PyOtelMetrics.getMeter("Microsoft.Teams.Apps", "2.2.1").createCounter("microsoft.teams.handler.unmatched")
+            thirdCounter.add(1, mapOf("activity.type" to "event"))
+        }
+        val counterMetricsData = counterReader.getMetricsData()!!
+        val counterMetric =
+            counterMetricsData
+                .resourceMetrics
+                .single()
+                .scopeMetrics
+                .single()
+                .metrics
+                .single()
+        assertEquals(2, counterMetric.dataPoints.size)
+        assertEquals(3L, counterMetric.dataPoints[0].value)
+        assertEquals(1L, counterMetric.dataPoints[1].value)
+
+        val longTagRe = PyRegex.compile("<img\\b(?:[^<>\\\"']|\\\"[^\\\"]*\\\"|'[^']*')*>", PyRegex.IGNORECASE)
+        val longTag = "<img itemtype=\"http://schema.skype.com/AMSImage\" " + "x".repeat(10_000) + " itemid=\"1\">"
+        val foundTags = longTagRe.finditer(longTag)
+        assertEquals(listOf(longTag), foundTags.map { it.group(0) })
+        assertTrue(longTagRe.finditer("<".repeat(10_000)).isEmpty())
     }
 }
