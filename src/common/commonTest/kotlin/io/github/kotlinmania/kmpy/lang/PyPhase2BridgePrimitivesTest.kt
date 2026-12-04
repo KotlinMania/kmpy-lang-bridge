@@ -200,5 +200,7 @@ class PyPhase2BridgePrimitivesTest {
         val foundTags = longTagRe.finditer(longTag)
         assertEquals(listOf(longTag), foundTags.map { it.group(0) })
         assertTrue(longTagRe.finditer("<".repeat(10_000)).isEmpty())
+        assertEquals(12, pyRequireInt(12, "deadline_ms"))
+        assertFailsWith<PyValidationException> { pyRequireInt(12.5, "deadline_ms") }
     }
 }

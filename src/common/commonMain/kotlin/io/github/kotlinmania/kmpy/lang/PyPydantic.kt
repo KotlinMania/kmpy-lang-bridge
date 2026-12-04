@@ -104,12 +104,25 @@ public fun pyOptionalString(
     field: String,
 ): String? = if (raw == null) null else pyRequireString(raw, field)
 
+private fun isExactInt32(value: Double): Boolean =
+    value.isFinite() &&
+        value >= Int.MIN_VALUE.toDouble() &&
+        value <= Int.MAX_VALUE.toDouble() &&
+        value == value.toInt().toDouble()
+
 public fun pyRequireInt(
     raw: Any?,
     field: String,
 ): Int =
     when (raw) {
-        is Int -> raw
+        is Int -> {
+            // Kotlin/JS treats floating-point numbers as `Int` in `is Int` checks.
+            val asDouble = raw.toDouble()
+            if (!isExactInt32(asDouble)) {
+                throw PyValidationException("Field '$field' expected Int, got $raw")
+            }
+            asDouble.toInt()
+        }
         is Long -> raw.toInt()
         else -> throw PyValidationException("Field '$field' expected Int, got ${raw?.let { it::class.simpleName } ?: "null"}")
     }
