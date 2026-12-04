@@ -1,5 +1,7 @@
 package io.github.kotlinmania.kmpy.lang
 
+import kotlin.reflect.KClass
+
 public class PyEnviron {
     private val overrides: MutableMap<String, String?> = LinkedHashMap()
     private var platformReader: ((String) -> String?)? = null
@@ -80,3 +82,30 @@ public object PyImportlibMetadata {
         versions[distributionName] = version
     }
 }
+
+public fun pyIsInstanceOfAny(
+    error: Throwable,
+    types: List<Any>,
+): Boolean = types.any { it is KClass<*> && it.isInstance(error) }
+
+public fun pyRepr(value: Any?): String =
+    when (value) {
+        null -> "None"
+        is Boolean -> if (value) "True" else "False"
+        is String ->
+            buildString {
+                append('\'')
+                for (ch in value) {
+                    when (ch) {
+                        '\'' -> append("\\'")
+                        '\\' -> append("\\\\")
+                        '\n' -> append("\\n")
+                        '\r' -> append("\\r")
+                        '\t' -> append("\\t")
+                        else -> append(ch)
+                    }
+                }
+                append('\'')
+            }
+        else -> value.toString()
+    }

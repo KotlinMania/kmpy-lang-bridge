@@ -557,3 +557,20 @@ private fun buildLatin1String(
             append((data[i].toInt() and 0xFF).toChar())
         }
     }
+
+public fun ByteArray.pyStartsWith(
+    prefix: ByteArray,
+    start: Int = 0,
+): Boolean {
+    val offset = if (start < 0) (size + start).coerceAtLeast(0) else start
+    if (offset > size || offset + prefix.size > size) return false
+    for (idx in prefix.indices) {
+        if (this[offset + idx] != prefix[idx]) return false
+    }
+    return true
+}
+
+public fun ByteArray.pyStartsWithAny(
+    prefixes: List<ByteArray>,
+    start: Int = 0,
+): Boolean = prefixes.any { pyStartsWith(it, start) }

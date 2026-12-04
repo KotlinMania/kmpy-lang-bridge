@@ -3,7 +3,9 @@ package io.github.kotlinmania.kmpy.lang
 import kotlin.coroutines.Continuation
 import kotlin.coroutines.CoroutineContext
 import kotlin.coroutines.EmptyCoroutineContext
+import kotlin.coroutines.resume
 import kotlin.coroutines.startCoroutine
+import kotlin.coroutines.suspendCoroutine
 
 public open class PyRuntimeError(
     message: String? = null,
@@ -18,6 +20,37 @@ public interface PyCallable2 {
         arg1: Any?,
         arg2: Any?,
     ): Any?
+}
+
+public class PyAsyncEvent {
+    private var signaled: Boolean = false
+    private val waiters: MutableList<Continuation<Unit>> = mutableListOf()
+
+    public fun isSet(): Boolean = signaled
+
+    public fun set() {
+        signaled = true
+        val pending = waiters.toList()
+        waiters.clear()
+        for (waiter in pending) {
+            waiter.resume(Unit)
+        }
+    }
+
+    public fun clear() {
+        signaled = false
+    }
+
+    public suspend fun wait() {
+        if (signaled) return
+        suspendCoroutine { cont ->
+            if (signaled) {
+                cont.resume(Unit)
+            } else {
+                waiters += cont
+            }
+        }
+    }
 }
 
 public interface PyAwaitable<out T> {

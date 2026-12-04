@@ -24,6 +24,8 @@ public object PyTime {
         val nanos = processStartMark.elapsedNow().inWholeNanoseconds
         return nanos.toDouble() / NANOS_PER_SECOND_DOUBLE
     }
+
+    public fun perfCounter(): Double = monotonic()
 }
 
 public object PyCalendar {

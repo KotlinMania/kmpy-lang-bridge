@@ -55,6 +55,16 @@ public fun pyPutDump(
     }
 }
 
+public data class PyAliasChoices(
+    public val choices: List<String>,
+)
+
+public fun pyToPascal(name: String): String =
+    name
+        .split('_')
+        .filter { it.isNotEmpty() }
+        .joinToString("") { part -> part.replaceFirstChar(Char::uppercaseChar) }
+
 public fun pyLookupField(
     data: Map<String, Any?>,
     rawName: String,
@@ -65,6 +75,22 @@ public fun pyLookupField(
         rawName in data -> true to data[rawName]
         else -> false to null
     }
+
+public fun pyLookupFieldAliases(
+    data: Map<String, Any?>,
+    rawName: String,
+    aliases: List<String>,
+): Pair<Boolean, Any?> {
+    for (alias in aliases) {
+        if (alias in data) {
+            return true to data[alias]
+        }
+    }
+    if (rawName in data) {
+        return true to data[rawName]
+    }
+    return false to null
+}
 
 public fun pyRequireString(
     raw: Any?,

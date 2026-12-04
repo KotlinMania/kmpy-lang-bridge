@@ -4,15 +4,28 @@ public interface PyContextManager<out T> {
     public fun enter(): T
 
     public fun exit()
+
+    public fun exit(exception: Throwable?): Boolean {
+        exit()
+        return false
+    }
 }
 
+@Suppress("TooGenericExceptionCaught")
 public inline fun <T, R> PyContextManager<T>.pyUse(block: (T) -> R): R {
     val resource = enter()
-    return try {
-        block(resource)
-    } finally {
-        exit()
+    val result: R
+    try {
+        result = block(resource)
+    } catch (t: Throwable) {
+        if (exit(t)) {
+            @Suppress("UNCHECKED_CAST")
+            return null as R
+        }
+        throw t
     }
+    exit(null)
+    return result
 }
 
 public enum class PyOtelSpanKind {
@@ -161,22 +174,63 @@ public open class PyOtelNoopCounter : PyOtelCounter {
     ) {}
 }
 
+public interface PyOtelHistogram {
+    public fun record(
+        amount: Double,
+        attributes: Map<String, Any?>? = null,
+    )
+
+    public fun record(
+        amount: Long,
+        attributes: Map<String, Any?>? = null,
+    ) {
+        record(amount.toDouble(), attributes)
+    }
+
+    public fun record(
+        amount: Int,
+        attributes: Map<String, Any?>? = null,
+    ) {
+        record(amount.toDouble(), attributes)
+    }
+}
+
+public open class PyOtelNoopHistogram : PyOtelHistogram {
+    override fun record(
+        amount: Double,
+        attributes: Map<String, Any?>?,
+    ) {}
+}
+
 public interface PyOtelMeter {
     public fun createCounter(
         name: String,
         unit: String = "",
         description: String = "",
     ): PyOtelCounter
+
+    public fun createHistogram(
+        name: String,
+        unit: String = "",
+        description: String = "",
+    ): PyOtelHistogram = PyOtelNoopHistogram()
 }
 
 public open class PyOtelNoopMeter : PyOtelMeter {
     private val noopCounter = PyOtelNoopCounter()
+    private val noopHistogram = PyOtelNoopHistogram()
 
     override fun createCounter(
         name: String,
         unit: String,
         description: String,
     ): PyOtelCounter = noopCounter
+
+    override fun createHistogram(
+        name: String,
+        unit: String,
+        description: String,
+    ): PyOtelHistogram = noopHistogram
 }
 
 public interface PyOtelMeterProvider {
@@ -237,9 +291,18 @@ public data class PyOtelMetricDataPoint(
     public val attributes: Map<String, Any?>,
 )
 
+public data class PyOtelHistogramDataPoint(
+    public val sum: Double,
+    public val count: Long,
+    public val min: Double,
+    public val max: Double,
+    public val attributes: Map<String, Any?>,
+)
+
 public data class PyOtelRecordedMetric(
     public val name: String,
-    public val dataPoints: List<PyOtelMetricDataPoint>,
+    public val dataPoints: List<PyOtelMetricDataPoint> = emptyList(),
+    public val histogramDataPoints: List<PyOtelHistogramDataPoint> = emptyList(),
 )
 
 public data class PyOtelScopeMetrics(
@@ -258,6 +321,7 @@ public data class PyOtelMetricsData(
 
 public class PyOtelInMemoryMetricReader {
     internal val counters: MutableList<PyOtelInMemoryCounter> = mutableListOf()
+    internal val histograms: MutableList<PyOtelInMemoryHistogram> = mutableListOf()
 
     public fun getMetricsData(): PyOtelMetricsData? {
         val byScope = LinkedHashMap<Pair<String, String?>, MutableList<PyOtelRecordedMetric>>()
@@ -267,6 +331,15 @@ public class PyOtelInMemoryMetricReader {
             if (points.isNotEmpty()) {
                 byScope.getOrPut(scopeKey) { mutableListOf() }.add(
                     PyOtelRecordedMetric(name = counter.name, dataPoints = points),
+                )
+            }
+        }
+        for (histogram in histograms) {
+            val scopeKey = histogram.scopeName to histogram.scopeVersion
+            val points = histogram.snapshotDataPoints()
+            if (points.isNotEmpty()) {
+                byScope.getOrPut(scopeKey) { mutableListOf() }.add(
+                    PyOtelRecordedMetric(name = histogram.name, histogramDataPoints = points),
                 )
             }
         }
@@ -305,6 +378,44 @@ internal class PyOtelInMemoryCounter(
         }
 }
 
+internal class PyOtelInMemoryHistogram(
+    val scopeName: String,
+    val scopeVersion: String?,
+    val name: String,
+) : PyOtelHistogram {
+    private data class Bucket(
+        var sum: Double = 0.0,
+        var count: Long = 0L,
+        var min: Double = Double.POSITIVE_INFINITY,
+        var max: Double = Double.NEGATIVE_INFINITY,
+    )
+
+    private val buckets: MutableMap<Map<String, Any?>, Bucket> = LinkedHashMap()
+
+    override fun record(
+        amount: Double,
+        attributes: Map<String, Any?>?,
+    ) {
+        val key = attributes?.toMap().orEmpty()
+        val bucket = buckets.getOrPut(key) { Bucket() }
+        bucket.sum += amount
+        bucket.count += 1L
+        if (amount < bucket.min) bucket.min = amount
+        if (amount > bucket.max) bucket.max = amount
+    }
+
+    fun snapshotDataPoints(): List<PyOtelHistogramDataPoint> =
+        buckets.entries.map { (attrs, bucket) ->
+            PyOtelHistogramDataPoint(
+                sum = bucket.sum,
+                count = bucket.count,
+                min = bucket.min,
+                max = bucket.max,
+                attributes = attrs,
+            )
+        }
+}
+
 private class PyOtelInMemoryMeter(
     private val reader: PyOtelInMemoryMetricReader,
     private val scopeName: String,
@@ -318,6 +429,16 @@ private class PyOtelInMemoryMeter(
         val counter = PyOtelInMemoryCounter(scopeName = scopeName, scopeVersion = scopeVersion, name = name)
         reader.counters.add(counter)
         return counter
+    }
+
+    override fun createHistogram(
+        name: String,
+        unit: String,
+        description: String,
+    ): PyOtelHistogram {
+        val histogram = PyOtelInMemoryHistogram(scopeName = scopeName, scopeVersion = scopeVersion, name = name)
+        reader.histograms.add(histogram)
+        return histogram
     }
 }
 

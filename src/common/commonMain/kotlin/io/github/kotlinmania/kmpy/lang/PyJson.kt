@@ -44,10 +44,23 @@ public object PyJson {
         sortKeys: Boolean = false,
         compact: Boolean = true,
         separators: Pair<String, String>? = null,
-    ): String =
-        buildString {
-            appendJsonValue(this, value, sortKeys, compact, separators)
+        default: ((Any?) -> Any?)? = null,
+    ): String {
+        val active = mutableListOf<Any>()
+        return buildString {
+            appendJsonValue(this, value, sortKeys, compact, separators, default, active)
         }
+    }
+
+    private fun enterActive(
+        active: MutableList<Any>,
+        container: Any,
+    ) {
+        if (active.any { it === container }) {
+            throw IllegalArgumentException("Circular reference detected")
+        }
+        active.add(container)
+    }
 
     private fun appendJsonValue(
         out: StringBuilder,
@@ -55,6 +68,8 @@ public object PyJson {
         sortKeys: Boolean,
         compact: Boolean,
         separators: Pair<String, String>?,
+        default: ((Any?) -> Any?)?,
+        active: MutableList<Any>,
     ) {
         when (value) {
             null -> out.append("null")
@@ -77,54 +92,94 @@ public object PyJson {
                 }
             }
             is String -> appendJsonString(out, value)
-            is PyValueEnum<*> -> appendJsonValue(out, value.value, sortKeys, compact, separators)
+            is PyValueEnum<*> -> appendJsonValue(out, value.value, sortKeys, compact, separators, default, active)
             is PyModelDumpable -> {
-                appendJsonValue(
-                    out,
-                    value.modelDump(byAlias = true, excludeNone = true),
-                    sortKeys,
-                    compact,
-                    separators,
-                )
+                enterActive(active, value)
+                try {
+                    appendJsonValue(
+                        out,
+                        value.modelDump(byAlias = true, excludeNone = true),
+                        sortKeys,
+                        compact,
+                        separators,
+                        default,
+                        active,
+                    )
+                } finally {
+                    active.removeAt(active.lastIndex)
+                }
+            }
+            is PyStringMutableMapping -> {
+                enterActive(active, value)
+                try {
+                    appendJsonValue(out, value.toMap(), sortKeys, compact, separators, default, active)
+                } finally {
+                    active.removeAt(active.lastIndex)
+                }
             }
             is Map<*, *> -> {
-                val sep = separators?.first ?: if (compact) "," else ", "
-                val colon = separators?.second ?: if (compact) ":" else ": "
-                val rawEntries =
-                    value.entries.map { (k, v) ->
-                        k.toString() to v
+                enterActive(active, value)
+                try {
+                    val sep = separators?.first ?: if (compact) "," else ", "
+                    val colon = separators?.second ?: if (compact) ":" else ": "
+                    val rawEntries =
+                        value.entries.map { (k, v) ->
+                            k.toString() to v
+                        }
+                    val ordered = if (sortKeys) rawEntries.sortedBy { it.first } else rawEntries
+                    out.append('{')
+                    ordered.forEachIndexed { idx, (k, v) ->
+                        if (idx > 0) out.append(sep)
+                        appendJsonString(out, k)
+                        out.append(colon)
+                        appendJsonValue(out, v, sortKeys, compact, separators, default, active)
                     }
-                val ordered = if (sortKeys) rawEntries.sortedBy { it.first } else rawEntries
-                out.append('{')
-                ordered.forEachIndexed { idx, (k, v) ->
-                    if (idx > 0) out.append(sep)
-                    appendJsonString(out, k)
-                    out.append(colon)
-                    appendJsonValue(out, v, sortKeys, compact, separators)
+                    out.append('}')
+                } finally {
+                    active.removeAt(active.lastIndex)
                 }
-                out.append('}')
             }
             is Iterable<*> -> {
-                val sep = separators?.first ?: if (compact) "," else ", "
-                out.append('[')
-                var first = true
-                for (item in value) {
-                    if (!first) out.append(sep)
-                    first = false
-                    appendJsonValue(out, item, sortKeys, compact, separators)
+                enterActive(active, value)
+                try {
+                    val sep = separators?.first ?: if (compact) "," else ", "
+                    out.append('[')
+                    var first = true
+                    for (item in value) {
+                        if (!first) out.append(sep)
+                        first = false
+                        appendJsonValue(out, item, sortKeys, compact, separators, default, active)
+                    }
+                    out.append(']')
+                } finally {
+                    active.removeAt(active.lastIndex)
                 }
-                out.append(']')
             }
             is Array<*> -> {
-                val sep = separators?.first ?: if (compact) "," else ", "
-                out.append('[')
-                value.forEachIndexed { idx, item ->
-                    if (idx > 0) out.append(sep)
-                    appendJsonValue(out, item, sortKeys, compact, separators)
+                enterActive(active, value)
+                try {
+                    val sep = separators?.first ?: if (compact) "," else ", "
+                    out.append('[')
+                    value.forEachIndexed { idx, item ->
+                        if (idx > 0) out.append(sep)
+                        appendJsonValue(out, item, sortKeys, compact, separators, default, active)
+                    }
+                    out.append(']')
+                } finally {
+                    active.removeAt(active.lastIndex)
                 }
-                out.append(']')
             }
-            else -> throw IllegalArgumentException("Object of type ${value::class.simpleName} is not JSON serializable")
+            else -> {
+                if (default != null) {
+                    val converted = default(value)
+                    if (converted === value) {
+                        throw IllegalArgumentException("Object of type ${value::class.simpleName} is not JSON serializable")
+                    }
+                    appendJsonValue(out, converted, sortKeys, compact, separators, default, active)
+                } else {
+                    throw IllegalArgumentException("Object of type ${value::class.simpleName} is not JSON serializable")
+                }
+            }
         }
     }
 
