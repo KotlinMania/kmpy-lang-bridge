@@ -64,6 +64,7 @@ public object PyImportlibMetadata {
     private val versions: MutableMap<String, String> =
         mutableMapOf(
             "microsoft-teams-api" to "2.2.1",
+            "microsoft-teams-apps" to "2.2.1",
             "microsoft-teams-common" to "2.2.1",
             "microsoft-teams-cards" to "2.2.1",
         )

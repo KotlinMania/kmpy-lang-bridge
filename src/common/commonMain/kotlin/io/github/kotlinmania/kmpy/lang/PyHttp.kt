@@ -556,7 +556,7 @@ public class PyHttpRequest(
     }
 }
 
-public class PyHttpStatusError(
+public open class PyHttpStatusError(
     message: String,
     public val request: PyHttpRequest,
     public val response: PyHttpResponse,
