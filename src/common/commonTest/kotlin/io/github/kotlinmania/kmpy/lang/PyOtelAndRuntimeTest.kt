@@ -69,7 +69,17 @@ class PyOtelAndRuntimeTest {
         assertEquals("a/b%20c", pyUrlQuote("a/b c"))
 
         val logger = PyLogging.getLogger("test.exc")
-        logger.warning("warn", excInfo = IllegalArgumentException("bad"))
+        val records = mutableListOf<PyLogRecord>()
+        logger.onRecord = { rec -> records += rec }
+        try {
+            logger.warning("warn", excInfo = IllegalArgumentException("bad"))
+        } finally {
+            logger.onRecord = null
+        }
+        assertEquals(1, records.size)
+        assertEquals("WARNING", records[0].levelName)
+        assertEquals("warn", records[0].getMessage())
+        assertTrue(records[0].excInfo is IllegalArgumentException)
 
         val fn2: (Any?, Any?) -> Any? = { a, b -> "$a:$b" }
         assertTrue(pyIsCallable(fn2))
@@ -84,5 +94,19 @@ class PyOtelAndRuntimeTest {
             }
         assertTrue(pyIsCallable(c2))
         assertEquals("obj:x:y", pyCall2(c2, "x", "y"))
+    }
+
+    @Test
+    fun catchWarningsSuspendRecordsWarnings() {
+        val recorded =
+            runSuspendBlocking {
+                PyWarnings.catchWarningsSuspend(record = true) { w ->
+                    PyWarnings.simplefilter("always")
+                    PyWarnings.warn(PyDeprecationWarning("deprecated"))
+                    w.toList()
+                }
+            }
+        assertEquals(1, recorded.size)
+        assertEquals("deprecated", recorded[0].message)
     }
 }

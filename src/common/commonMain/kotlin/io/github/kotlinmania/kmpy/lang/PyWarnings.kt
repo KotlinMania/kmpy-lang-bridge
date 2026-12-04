@@ -211,4 +211,20 @@ public object PyWarnings {
             filters.addAll(previousFilters)
         }
     }
+
+    public suspend fun <T> catchWarningsSuspend(
+        record: Boolean = false,
+        block: suspend (List<PyWarningRecord>) -> T,
+    ): T {
+        val previousFilters = filters.toList()
+        val recorded = mutableListOf<PyWarningRecord>()
+        recorders.add(if (record) recorded else null)
+        return try {
+            block(recorded)
+        } finally {
+            recorders.removeAt(recorders.lastIndex)
+            filters.clear()
+            filters.addAll(previousFilters)
+        }
+    }
 }

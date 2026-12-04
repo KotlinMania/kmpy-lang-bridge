@@ -30,6 +30,8 @@ public open class PyLogger(
     public var level: Int = initialLevel
         private set
 
+    public var onRecord: ((PyLogRecord) -> Unit)? = null
+
     public open fun setLevel(level: Int) {
         this.level = level
     }
@@ -154,8 +156,18 @@ public open class PyLogger(
         arg2: Any? = null,
         arg3: Any? = null,
     ) {
-        // Logging level filtering can be observed via subclasses or log sinks.
-        if (level <= threshold && msg == null && arg1 == null && arg2 == null && arg3 == null) Unit
+        if (level <= threshold) {
+            onRecord?.invoke(
+                PyLogRecord(
+                    name = name,
+                    levelName = PyLogging.getLevelName(threshold),
+                    msg = msg,
+                    excInfo = arg1 as? Throwable,
+                    level = threshold,
+                    args = listOfNotNull(arg1, arg2, arg3).takeIf { it.isNotEmpty() },
+                ),
+            )
+        }
     }
 }
 
