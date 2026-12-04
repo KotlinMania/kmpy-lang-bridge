@@ -40,6 +40,13 @@ public open class PyLogger(
 
     public open fun debug(
         msg: Any?,
+        excInfo: Throwable?,
+    ) {
+        logIfEnabled(PyLogging.DEBUG, msg, excInfo)
+    }
+
+    public open fun debug(
+        msg: Any?,
         arg1: Any?,
     ) {
         logIfEnabled(PyLogging.DEBUG, msg, arg1)
@@ -55,6 +62,13 @@ public open class PyLogger(
 
     public open fun info(msg: Any?) {
         logIfEnabled(PyLogging.INFO, msg)
+    }
+
+    public open fun info(
+        msg: Any?,
+        excInfo: Throwable?,
+    ) {
+        logIfEnabled(PyLogging.INFO, msg, excInfo)
     }
 
     public open fun info(
@@ -78,6 +92,13 @@ public open class PyLogger(
 
     public open fun warning(
         msg: Any?,
+        excInfo: Throwable?,
+    ) {
+        logIfEnabled(PyLogging.WARNING, msg, excInfo)
+    }
+
+    public open fun warning(
+        msg: Any?,
         arg1: Any?,
     ) {
         logIfEnabled(PyLogging.WARNING, msg, arg1)
@@ -93,6 +114,13 @@ public open class PyLogger(
 
     public open fun error(msg: Any?) {
         logIfEnabled(PyLogging.ERROR, msg)
+    }
+
+    public open fun error(
+        msg: Any?,
+        excInfo: Throwable?,
+    ) {
+        logIfEnabled(PyLogging.ERROR, msg, excInfo)
     }
 
     public open fun error(

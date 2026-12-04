@@ -888,3 +888,24 @@ private fun isUnreserved(ch: Char): Boolean =
     ch in 'A'..'Z' || ch in 'a'..'z' || ch in '0'..'9' || ch == '-' || ch == '_' || ch == '.' || ch == '~'
 
 private const val HEX_DIGITS = "0123456789ABCDEF"
+
+public fun pyUrlQuote(
+    string: String,
+    safe: String = "/",
+): String {
+    val safeCodes = safe.map { it.code }.toSet()
+    val bytes = string.encodeToByteArray()
+    val sb = StringBuilder(bytes.size)
+    for (b in bytes) {
+        val code = b.toInt() and 0xFF
+        val ch = code.toChar()
+        if (isUnreserved(ch) || code in safeCodes) {
+            sb.append(ch)
+        } else {
+            sb.append('%')
+            sb.append(HEX_DIGITS[code ushr 4])
+            sb.append(HEX_DIGITS[code and 0x0F])
+        }
+    }
+    return sb.toString()
+}
