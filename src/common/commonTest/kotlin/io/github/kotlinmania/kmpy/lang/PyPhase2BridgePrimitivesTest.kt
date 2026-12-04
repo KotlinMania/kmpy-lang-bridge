@@ -12,12 +12,12 @@ private class TestMapping(
 ) : PyStringMutableMapping() {
     private val backing = LinkedHashMap<String, Any?>(initial)
 
-    override fun get(key: String): Any? {
+    override fun getItem(key: String): Any? {
         if (key !in backing) throw PyKeyError(key)
         return backing[key]
     }
 
-    override fun set(
+    override fun setItem(
         key: String,
         value: Any?,
     ) {

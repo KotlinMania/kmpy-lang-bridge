@@ -10,12 +10,21 @@ public open class PyKeyError(
  * triggering static-link ``MutableSet`` collisions.
  */
 public abstract class PyStringMutableMapping {
-    public abstract operator fun get(key: String): Any?
+    public abstract fun getItem(key: String): Any?
 
-    public abstract operator fun set(
+    public abstract fun setItem(
         key: String,
         value: Any?,
     )
+
+    public operator fun get(key: String): Any? = getItem(key)
+
+    public operator fun set(
+        key: String,
+        value: Any?,
+    ) {
+        setItem(key, value)
+    }
 
     public abstract fun delItem(key: String)
 
@@ -25,7 +34,7 @@ public abstract class PyStringMutableMapping {
 
     public open operator fun contains(key: String): Boolean =
         try {
-            get(key)
+            getItem(key)
             true
         } catch (_: PyKeyError) {
             false
@@ -38,7 +47,7 @@ public abstract class PyStringMutableMapping {
         default: Any? = null,
     ): Any? =
         try {
-            get(key)
+            getItem(key)
         } catch (_: PyKeyError) {
             default
         } catch (_: NoSuchElementException) {
@@ -46,7 +55,7 @@ public abstract class PyStringMutableMapping {
         }
 
     public fun pop(key: String): Any? {
-        val value = get(key)
+        val value = getItem(key)
         delItem(key)
         return value
     }
@@ -56,7 +65,7 @@ public abstract class PyStringMutableMapping {
         default: Any?,
     ): Any? =
         try {
-            val value = get(key)
+            val value = getItem(key)
             delItem(key)
             value
         } catch (_: PyKeyError) {
@@ -73,13 +82,13 @@ public abstract class PyStringMutableMapping {
 
     public fun update(other: Map<String, Any?>) {
         for ((k, v) in other) {
-            set(k, v)
+            setItem(k, v)
         }
     }
 
     public fun update(other: PyStringMutableMapping) {
         for (k in other.keys()) {
-            set(k, other[k])
+            setItem(k, other.getItem(k))
         }
     }
 
@@ -88,12 +97,12 @@ public abstract class PyStringMutableMapping {
         default: Any? = null,
     ): Any? =
         try {
-            get(key)
+            getItem(key)
         } catch (_: PyKeyError) {
-            set(key, default)
+            setItem(key, default)
             default
         } catch (_: NoSuchElementException) {
-            set(key, default)
+            setItem(key, default)
             default
         }
 
@@ -106,14 +115,14 @@ public abstract class PyStringMutableMapping {
         return out
     }
 
-    public fun values(): List<Any?> = keys().map { get(it) }
+    public fun values(): List<Any?> = keys().map { getItem(it) }
 
-    public fun items(): List<List<Any?>> = keys().map { listOf(it, get(it)) }
+    public fun items(): List<List<Any?>> = keys().map { listOf(it, getItem(it)) }
 
     public fun toMap(): Map<String, Any?> {
         val out = LinkedHashMap<String, Any?>()
         for (k in keys()) {
-            out[k] = get(k)
+            out[k] = getItem(k)
         }
         return out
     }
