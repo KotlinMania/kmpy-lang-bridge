@@ -14,10 +14,80 @@ public data class PyParsedUrl(
 public object PyUrl {
     private const val SCHEME_CHARS =
         "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789+-."
+    private const val URL_SPLIT_COMPONENT_COUNT = 5
 
     public fun urlparse(url: String): PyParsedUrl = parseInternal(url, allowParams = true)
 
     public fun urlsplit(url: String): PyParsedUrl = parseInternal(url, allowParams = false)
+
+    /** Parse a query string into ordered `(name, value)` pairs, mirroring `urllib.parse.parse_qsl`. */
+    public fun parseQsl(
+        qs: String,
+        keepBlankValues: Boolean = false,
+    ): List<Pair<String, String>> {
+        if (qs.isEmpty()) return emptyList()
+        val out = ArrayList<Pair<String, String>>()
+        for (part in qs.split('&', ';')) {
+            if (part.isEmpty()) continue
+            val eq = part.indexOf('=')
+            val (rawName, rawValue, hasEq) =
+                if (eq < 0) {
+                    Triple(part, "", false)
+                } else {
+                    Triple(part.substring(0, eq), part.substring(eq + 1), true)
+                }
+            if (hasEq && (rawValue.isNotEmpty() || keepBlankValues)) {
+                out += percentDecode(rawName) to percentDecode(rawValue)
+            } else if (!hasEq && keepBlankValues) {
+                out += percentDecode(rawName) to ""
+            }
+        }
+        return out
+    }
+
+    /** Encode mapping entries into an `application/x-www-form-urlencoded` query string. */
+    public fun urlencode(query: Map<*, *>): String =
+        query.entries.joinToString("&") { (k, v) ->
+            "${percentEncode(k?.toString().orEmpty(), spaceAsPlus = true)}=${percentEncode(v?.toString().orEmpty(), spaceAsPlus = true)}"
+        }
+
+    /** Reconstruct a URL string from `(scheme, netloc, path, query, fragment)`, mirroring `urllib.parse.urlunsplit`. */
+    public fun urlunsplit(
+        scheme: String,
+        netloc: String,
+        path: String,
+        query: String,
+        fragment: String,
+    ): String {
+        val sb = StringBuilder()
+        var resolvedPath = path
+        if (netloc.isNotEmpty() || (scheme.isNotEmpty() && resolvedPath.startsWith("//"))) {
+            if (resolvedPath.isNotEmpty() && !resolvedPath.startsWith('/')) {
+                resolvedPath = "/$resolvedPath"
+            }
+            sb.append("//").append(netloc).append(resolvedPath)
+        } else {
+            sb.append(resolvedPath)
+        }
+        if (scheme.isNotEmpty()) {
+            sb.insert(0, "$scheme:")
+        }
+        if (query.isNotEmpty()) {
+            sb.append('?').append(query)
+        }
+        if (fragment.isNotEmpty()) {
+            sb.append('#').append(fragment)
+        }
+        return sb.toString()
+    }
+
+    /** Reconstruct a URL string from a 5-element component list `[scheme, netloc, path, query, fragment]`. */
+    public fun urlunsplit(parts: List<String>): String {
+        require(parts.size == URL_SPLIT_COMPONENT_COUNT) {
+            "urlunsplit expects 5 components, got ${parts.size}"
+        }
+        return urlunsplit(parts[0], parts[1], parts[2], parts[3], parts[4])
+    }
 
     private fun parseInternal(
         rawUrl: String,

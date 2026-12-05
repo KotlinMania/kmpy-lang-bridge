@@ -1,5 +1,7 @@
 package io.github.kotlinmania.kmpy.lang
 
+import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.withTimeout
 import kotlin.coroutines.Continuation
 import kotlin.coroutines.CoroutineContext
 import kotlin.coroutines.EmptyCoroutineContext
@@ -7,9 +9,32 @@ import kotlin.coroutines.resume
 import kotlin.coroutines.startCoroutine
 import kotlin.coroutines.suspendCoroutine
 
+private const val MILLIS_PER_SECOND: Double = 1_000.0
+
 public open class PyRuntimeError(
     message: String? = null,
 ) : RuntimeException(message)
+
+public open class PyTimeoutError(
+    message: String? = null,
+) : RuntimeException(message)
+
+/** Execute a suspend block bounded by a timeout in seconds, mirroring `asyncio.timeout`. */
+public suspend fun <R> pyAsyncWithTimeout(
+    seconds: Double?,
+    block: suspend () -> R,
+): R {
+    if (seconds == null) return block()
+    if (seconds <= 0.0) {
+        throw PyTimeoutError("Timeout")
+    }
+    val millis = (seconds * MILLIS_PER_SECOND).toLong().coerceAtLeast(1L)
+    return try {
+        withTimeout(millis) { block() }
+    } catch (_: TimeoutCancellationException) {
+        throw PyTimeoutError("Timeout after $seconds seconds")
+    }
+}
 
 public interface PyCallable1 {
     public operator fun invoke(arg: Any?): Any?

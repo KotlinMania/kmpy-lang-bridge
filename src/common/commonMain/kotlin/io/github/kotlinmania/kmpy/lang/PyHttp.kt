@@ -598,6 +598,9 @@ public class PyHttpResponse(
     public val url: PyHttpUrl
         get() = request?.url ?: PyHttpUrl("")
 
+    public val isSuccess: Boolean
+        get() = statusCode in 200..299
+
     public val text: String
         get() = content.decodeToString()
 
@@ -846,24 +849,29 @@ private fun normalizeFileTupleList(tuple: List<*>): PyHttpFilePart =
                 .orEmpty(),
     )
 
-private fun percentEncode(text: String): String {
+internal fun percentEncode(
+    text: String,
+    spaceAsPlus: Boolean = false,
+): String {
     val bytes = text.encodeToByteArray()
     val sb = StringBuilder(bytes.size)
     for (b in bytes) {
         val code = b.toInt() and 0xFF
         val ch = code.toChar()
-        if (isUnreserved(ch)) {
-            sb.append(ch)
-        } else {
-            sb.append('%')
-            sb.append(HEX_DIGITS[code ushr 4])
-            sb.append(HEX_DIGITS[code and 0x0F])
+        when {
+            spaceAsPlus && ch == ' ' -> sb.append('+')
+            isUnreserved(ch) -> sb.append(ch)
+            else -> {
+                sb.append('%')
+                sb.append(HEX_DIGITS[code ushr 4])
+                sb.append(HEX_DIGITS[code and 0x0F])
+            }
         }
     }
     return sb.toString()
 }
 
-private fun percentDecode(text: String): String {
+internal fun percentDecode(text: String): String {
     val bytes = ArrayList<Byte>(text.length)
     var i = 0
     while (i < text.length) {
