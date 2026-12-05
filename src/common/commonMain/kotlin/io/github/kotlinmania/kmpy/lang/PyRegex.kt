@@ -3,12 +3,32 @@ package io.github.kotlinmania.kmpy.lang
 public class PyRegexMatch internal constructor(
     private val source: String,
     private val result: MatchResult,
+    private val namedGroups: Map<String, Int> = emptyMap(),
 ) {
     public fun group(index: Int = 0): String? {
         if (index < 0 || index >= result.groupValues.size) {
             throw IndexOutOfBoundsException("no such group: $index")
         }
         return result.groups[index]?.value
+    }
+
+    public fun group(name: String): String? {
+        val idx = namedGroups[name] ?: throw IndexOutOfBoundsException("no such group: $name")
+        return group(idx)
+    }
+
+    public operator fun get(index: Int): String? = group(index)
+
+    public operator fun get(name: String): String? = group(name)
+
+    public fun span(index: Int = 0): List<Int> {
+        val range = groupRange(index)
+        return if (range.isEmpty()) listOf(-1, -1) else listOf(range.first, range.last + 1)
+    }
+
+    public fun span(name: String): List<Int> {
+        val idx = namedGroups[name] ?: throw IndexOutOfBoundsException("no such group: $name")
+        return span(idx)
     }
 
     public fun groups(default: String? = null): List<String?> =
@@ -40,25 +60,44 @@ public class PyPattern(
     public val pattern: String,
     public val flags: Int = 0,
 ) {
-    private val regex: Regex = buildKotlinRegex(pattern, flags)
+    private val compiled: Pair<Regex, Map<String, Int>> = buildKotlinRegex(pattern, flags)
+    private val regex: Regex = compiled.first
+    private val namedGroups: Map<String, Int> = compiled.second
 
-    public fun match(text: String): PyRegexMatch? = regex.matchAt(text, 0)?.let { PyRegexMatch(text, it) }
+    public fun match(
+        text: String,
+        pos: Int = 0,
+    ): PyRegexMatch? =
+        if (pos < 0 || pos > text.length) {
+            null
+        } else {
+            regex.matchAt(text, pos)?.let { PyRegexMatch(text, it, namedGroups) }
+        }
 
-    public fun search(text: String): PyRegexMatch? = regex.find(text)?.let { PyRegexMatch(text, it) }
+    public fun search(
+        text: String,
+        pos: Int = 0,
+    ): PyRegexMatch? =
+        if (pos < 0 || pos > text.length) {
+            null
+        } else {
+            regex.find(text, startIndex = pos)?.let { PyRegexMatch(text, it, namedGroups) }
+        }
 
-    public fun finditer(text: String): List<PyRegexMatch> = regex.findAll(text).map { PyRegexMatch(text, it) }.toList()
+    public fun finditer(text: String): List<PyRegexMatch> =
+        regex.findAll(text).map { PyRegexMatch(text, it, namedGroups) }.toList()
 
     public fun sub(
         repl: String,
         text: String,
         count: Int = 0,
-    ): String = subMatches(text, count) { match -> renderPythonReplacement(repl, match) }
+    ): String = subMatches(text, count) { match -> renderPythonReplacement(repl, match, namedGroups) }
 
     public fun sub(
         repl: (PyRegexMatch) -> String,
         text: String,
         count: Int = 0,
-    ): String = subMatches(text, count) { match -> repl(PyRegexMatch(text, match)) }
+    ): String = subMatches(text, count) { match -> repl(PyRegexMatch(text, match, namedGroups)) }
 
     private inline fun subMatches(
         text: String,
@@ -199,6 +238,7 @@ public class PyPattern(
         private fun renderPythonReplacement(
             repl: String,
             match: MatchResult,
+            namedGroups: Map<String, Int>,
         ): String {
             val out = StringBuilder(repl.length)
             var idx = 0
@@ -243,7 +283,7 @@ public class PyPattern(
                             val closeIdx = repl.indexOf('>', startIndex = idx + 3)
                             if (closeIdx > idx + 3) {
                                 val groupSpec = repl.substring(idx + 3, closeIdx)
-                                val groupIndex = groupSpec.toIntOrNull()
+                                val groupIndex = groupSpec.toIntOrNull() ?: namedGroups[groupSpec]
                                 if (groupIndex == null || groupIndex < 0 || groupIndex >= match.groupValues.size) {
                                     throw IndexOutOfBoundsException("invalid group reference $groupSpec")
                                 }
@@ -267,15 +307,170 @@ public class PyPattern(
             return out.toString()
         }
 
+        private fun stripVerboseWhitespaceAndComments(pattern: String): String {
+            val out = StringBuilder(pattern.length)
+            var idx = 0
+            var inCharClass = false
+            var charClassAtStart = false
+            while (idx < pattern.length) {
+                val ch = pattern[idx]
+                if (ch == '\\' && idx + 1 < pattern.length) {
+                    val next = pattern[idx + 1]
+                    if (!inCharClass && (next == '#' || next == ' ')) {
+                        out.append(next)
+                    } else {
+                        out.append(ch).append(next)
+                    }
+                    charClassAtStart = false
+                    idx += 2
+                    continue
+                }
+                if (inCharClass) {
+                    out.append(ch)
+                    if (ch == ']' && !charClassAtStart) {
+                        inCharClass = false
+                    } else {
+                        charClassAtStart = charClassAtStart && ch == '^'
+                    }
+                    idx++
+                    continue
+                }
+                when {
+                    ch == '[' -> {
+                        inCharClass = true
+                        charClassAtStart = true
+                        out.append(ch)
+                        idx++
+                    }
+                    ch == '#' -> {
+                        while (idx < pattern.length && pattern[idx] != '\n') idx++
+                    }
+                    ch == ' ' || ch == '\t' || ch == '\r' || ch == '\n' || ch == '\u000C' || ch == '\u000B' -> {
+                        idx++
+                    }
+                    else -> {
+                        out.append(ch)
+                        idx++
+                    }
+                }
+            }
+            return out.toString()
+        }
+
+        private fun extractNamedGroups(pattern: String): Pair<String, Map<String, Int>> {
+            val out = StringBuilder(pattern.length)
+            val names = LinkedHashMap<String, Int>()
+            var groupCount = 0
+            var idx = 0
+            var inCharClass = false
+            var charClassAtStart = false
+            while (idx < pattern.length) {
+                val ch = pattern[idx]
+                if (ch == '\\' && idx + 1 < pattern.length) {
+                    out.append(ch).append(pattern[idx + 1])
+                    charClassAtStart = false
+                    idx += 2
+                    continue
+                }
+                if (inCharClass) {
+                    out.append(ch)
+                    if (ch == ']' && !charClassAtStart) {
+                        inCharClass = false
+                    } else {
+                        charClassAtStart = charClassAtStart && ch == '^'
+                    }
+                    idx++
+                    continue
+                }
+                if (ch == '[') {
+                    inCharClass = true
+                    charClassAtStart = true
+                    out.append(ch)
+                    idx++
+                    continue
+                }
+                if (ch == '(') {
+                    if (pattern.startsWith("(?P<", idx)) {
+                        val closeIdx = pattern.indexOf('>', startIndex = idx + 4)
+                        if (closeIdx > idx + 4) {
+                            groupCount++
+                            names[pattern.substring(idx + 4, closeIdx)] = groupCount
+                            out.append('(')
+                            idx = closeIdx + 1
+                            continue
+                        }
+                    }
+                    if (pattern.startsWith("(?P=", idx)) {
+                        val closeIdx = pattern.indexOf(')', startIndex = idx + 4)
+                        if (closeIdx > idx + 4) {
+                            val name = pattern.substring(idx + 4, closeIdx)
+                            val target = names[name]
+                            if (target != null) {
+                                out.append('\\').append(target)
+                                idx = closeIdx + 1
+                                continue
+                            }
+                        }
+                    }
+                    if (idx + 1 >= pattern.length || pattern[idx + 1] != '?') {
+                        groupCount++
+                    }
+                }
+                out.append(ch)
+                idx++
+            }
+            return out.toString() to names
+        }
+
+        private fun expandDotAll(pattern: String): String {
+            val out = StringBuilder(pattern.length)
+            var idx = 0
+            var inCharClass = false
+            var charClassAtStart = false
+            while (idx < pattern.length) {
+                val ch = pattern[idx]
+                if (ch == '\\' && idx + 1 < pattern.length) {
+                    out.append(ch).append(pattern[idx + 1])
+                    charClassAtStart = false
+                    idx += 2
+                    continue
+                }
+                if (inCharClass) {
+                    out.append(ch)
+                    if (ch == ']' && !charClassAtStart) {
+                        inCharClass = false
+                    } else {
+                        charClassAtStart = charClassAtStart && ch == '^'
+                    }
+                    idx++
+                    continue
+                }
+                if (ch == '[') {
+                    inCharClass = true
+                    charClassAtStart = true
+                    out.append(ch)
+                } else if (ch == '.') {
+                    out.append("[\\s\\S]")
+                } else {
+                    out.append(ch)
+                }
+                idx++
+            }
+            return out.toString()
+        }
+
         private fun buildKotlinRegex(
             pattern: String,
             flags: Int,
-        ): Regex {
+        ): Pair<Regex, Map<String, Int>> {
             val opts = mutableSetOf<RegexOption>()
             if ((flags and PyRegex.IGNORECASE) != 0) opts += RegexOption.IGNORE_CASE
             if ((flags and PyRegex.MULTILINE) != 0) opts += RegexOption.MULTILINE
-            val normalized = quantifyNegatedCharClassAlternation(stripQuoteIdentityEscapes(pattern))
-            return Regex(normalized, opts)
+            val deverbosed = if ((flags and PyRegex.VERBOSE) != 0) stripVerboseWhitespaceAndComments(pattern) else pattern
+            val normalized = quantifyNegatedCharClassAlternation(stripQuoteIdentityEscapes(deverbosed))
+            val dotExpanded = if ((flags and PyRegex.DOTALL) != 0) expandDotAll(normalized) else normalized
+            val (kotlinPattern, names) = extractNamedGroups(dotExpanded)
+            return Regex(kotlinPattern, opts) to names
         }
     }
 }
@@ -287,6 +482,10 @@ public object PyRegex {
     public const val M: Int = 8
     public const val DOTALL: Int = 16
     public const val S: Int = 16
+    public const val UNICODE: Int = 32
+    public const val U: Int = 32
+    public const val VERBOSE: Int = 64
+    public const val X: Int = 64
     public const val ASCII: Int = 256
     public const val A: Int = 256
 
@@ -301,11 +500,23 @@ public object PyRegex {
         flags: Int = 0,
     ): PyRegexMatch? = PyPattern(pattern, flags).match(text)
 
+    public fun match(
+        pattern: PyPattern,
+        text: String,
+        pos: Int = 0,
+    ): PyRegexMatch? = pattern.match(text, pos)
+
     public fun search(
         pattern: String,
         text: String,
         flags: Int = 0,
     ): PyRegexMatch? = PyPattern(pattern, flags).search(text)
+
+    public fun search(
+        pattern: PyPattern,
+        text: String,
+        pos: Int = 0,
+    ): PyRegexMatch? = pattern.search(text, pos)
 
     public fun findall(
         pattern: String,
@@ -313,11 +524,21 @@ public object PyRegex {
         flags: Int = 0,
     ): List<Any> = PyPattern(pattern, flags).findall(text)
 
+    public fun findall(
+        pattern: PyPattern,
+        text: String,
+    ): List<Any> = pattern.findall(text)
+
     public fun finditer(
         pattern: String,
         text: String,
         flags: Int = 0,
     ): List<PyRegexMatch> = PyPattern(pattern, flags).finditer(text)
+
+    public fun finditer(
+        pattern: PyPattern,
+        text: String,
+    ): List<PyRegexMatch> = pattern.finditer(text)
 
     public fun sub(
         pattern: String,
@@ -334,4 +555,18 @@ public object PyRegex {
         count: Int = 0,
         flags: Int = 0,
     ): String = PyPattern(pattern, flags).sub(repl, text, count)
+
+    public fun sub(
+        pattern: PyPattern,
+        repl: String,
+        text: String,
+        count: Int = 0,
+    ): String = pattern.sub(repl, text, count)
+
+    public fun sub(
+        pattern: PyPattern,
+        repl: (PyRegexMatch) -> String,
+        text: String,
+        count: Int = 0,
+    ): String = pattern.sub(repl, text, count)
 }
