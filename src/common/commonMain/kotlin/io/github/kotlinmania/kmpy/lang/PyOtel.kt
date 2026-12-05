@@ -14,18 +14,22 @@ public interface PyContextManager<out T> {
 @Suppress("TooGenericExceptionCaught")
 public inline fun <T, R> PyContextManager<T>.pyUse(block: (T) -> R): R {
     val resource = enter()
-    val result: R
-    try {
-        result = block(resource)
+    var exited = false
+    return try {
+        block(resource)
     } catch (t: Throwable) {
+        exited = true
         if (exit(t)) {
             @Suppress("UNCHECKED_CAST")
-            return null as R
+            null as R
+        } else {
+            throw t
         }
-        throw t
+    } finally {
+        if (!exited) {
+            exit(null)
+        }
     }
-    exit(null)
-    return result
 }
 
 public enum class PyOtelSpanKind {

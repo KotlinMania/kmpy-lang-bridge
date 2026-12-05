@@ -203,4 +203,65 @@ class PyPhase2BridgePrimitivesTest {
         assertEquals(12, pyRequireInt(12, "deadline_ms"))
         assertFailsWith<PyValidationException> { pyRequireInt(12.5, "deadline_ms") }
     }
+
+    @Test
+    fun pyUseCallsExitOnNonLocalReturnAndExceptionPaths() {
+        val exits = mutableListOf<Pair<Boolean, String?>>()
+        var suppressNext = false
+        val cm =
+            object : PyContextManager<String> {
+                override fun enter(): String = "res"
+
+                override fun exit() {
+                    exits += true to null
+                }
+
+                override fun exit(exception: Throwable?): Boolean {
+                    exits += (exception == null) to exception?.message
+                    return exception != null && suppressNext
+                }
+            }
+
+        fun earlyReturnHelper(): String {
+            cm.pyUse { value ->
+                return "$value-nonlocal"
+            }
+        }
+
+        assertEquals("res-normal", cm.pyUse { "$it-normal" })
+        assertEquals(listOf<Pair<Boolean, String?>>(true to null), exits.toList())
+
+        exits.clear()
+        assertEquals("res-nonlocal", earlyReturnHelper())
+        assertEquals(listOf<Pair<Boolean, String?>>(true to null), exits.toList())
+
+        exits.clear()
+        val asyncResult =
+            runSuspendBlocking {
+                pyAwait(
+                    pyAsync {
+                        cm.pyUse { value ->
+                            return@pyAsync "$value-async"
+                        }
+                    },
+                )
+            }
+        assertEquals("res-async", asyncResult)
+        assertEquals(listOf<Pair<Boolean, String?>>(true to null), exits.toList())
+
+        exits.clear()
+        assertFailsWith<IllegalStateException> {
+            cm.pyUse { throw IllegalStateException("unhandled") }
+        }
+        assertEquals(listOf<Pair<Boolean, String?>>(false to "unhandled"), exits.toList())
+
+        exits.clear()
+        suppressNext = true
+        val suppressed: String? =
+            cm.pyUse<String, String?> {
+                throw IllegalStateException("suppressed")
+            }
+        assertNull(suppressed)
+        assertEquals(listOf<Pair<Boolean, String?>>(false to "suppressed"), exits.toList())
+    }
 }
