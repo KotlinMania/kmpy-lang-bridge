@@ -24,8 +24,6 @@ public fun pyAliasName(rawName: String): String =
     when {
         rawName.startsWith("at_") -> "@${rawName.substring(3)}"
         rawName == "from_" -> "from"
-        rawName == "ms_teams" -> "msteams"
-        rawName == "choices_data" -> "choices.data"
         else -> pyToCamel(rawName)
     }
 
