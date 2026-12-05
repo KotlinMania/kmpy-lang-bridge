@@ -172,3 +172,74 @@ public object PyAsyncio {
         if (seconds < 0) Unit
     }
 }
+
+public interface PyAsyncContextManager<out T> {
+    public suspend fun enter(): T
+
+    public suspend fun exit(cause: Throwable? = null): Boolean
+}
+
+@Suppress("TooGenericExceptionCaught")
+public suspend inline fun <T, R> PyAsyncContextManager<T>.pyAsyncUse(block: suspend (T) -> R): R {
+    val resource = enter()
+    var exited = false
+    return try {
+        block(resource)
+    } catch (t: Throwable) {
+        exited = true
+        if (exit(t)) {
+            @Suppress("UNCHECKED_CAST")
+            null as R
+        } else {
+            throw t
+        }
+    } finally {
+        if (!exited) {
+            exit(null)
+        }
+    }
+}
+
+public class PyAsyncLock : PyAsyncContextManager<Unit> {
+    private var isLocked: Boolean = false
+    private val waiters: MutableList<Continuation<Unit>> = mutableListOf()
+
+    public fun locked(): Boolean = isLocked
+
+    public suspend fun acquire(): Boolean {
+        if (!isLocked) {
+            isLocked = true
+            return true
+        }
+        suspendCoroutine { cont ->
+            if (!isLocked) {
+                isLocked = true
+                cont.resume(Unit)
+            } else {
+                waiters += cont
+            }
+        }
+        return true
+    }
+
+    public fun release() {
+        if (!isLocked) {
+            throw PyRuntimeError("Lock is not acquired")
+        }
+        if (waiters.isNotEmpty()) {
+            val next = waiters.removeAt(0)
+            next.resume(Unit)
+        } else {
+            isLocked = false
+        }
+    }
+
+    override suspend fun enter() {
+        acquire()
+    }
+
+    override suspend fun exit(cause: Throwable?): Boolean {
+        release()
+        return false
+    }
+}

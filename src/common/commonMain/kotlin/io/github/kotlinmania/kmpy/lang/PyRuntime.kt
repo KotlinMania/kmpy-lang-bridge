@@ -109,3 +109,14 @@ public fun pyRepr(value: Any?): String =
             }
         else -> value.toString()
     }
+
+public fun <K, V> MutableMap<K, V>.pyPopItem(last: Boolean = true): Pair<K, V> {
+    if (isEmpty()) {
+        throw NoSuchElementException("dictionary is empty")
+    }
+    val key = if (last) keys.last() else keys.first()
+
+    @Suppress("UNCHECKED_CAST")
+    val value = remove(key) as V
+    return key to value
+}
