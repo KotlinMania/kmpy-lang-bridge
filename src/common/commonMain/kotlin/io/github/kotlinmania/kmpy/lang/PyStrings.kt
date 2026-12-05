@@ -29,3 +29,5 @@ public fun pySplitWhitespace(text: String): List<String> {
     }
     return result
 }
+
+public fun String.pyIsSpace(): Boolean = isNotEmpty() && all { it.isWhitespace() }

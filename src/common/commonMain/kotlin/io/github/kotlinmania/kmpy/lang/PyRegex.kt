@@ -48,6 +48,40 @@ public class PyPattern(
 
     public fun finditer(text: String): List<PyRegexMatch> = regex.findAll(text).map { PyRegexMatch(text, it) }.toList()
 
+    public fun sub(
+        repl: String,
+        text: String,
+        count: Int = 0,
+    ): String = subMatches(text, count) { match -> renderPythonReplacement(repl, match) }
+
+    public fun sub(
+        repl: (PyRegexMatch) -> String,
+        text: String,
+        count: Int = 0,
+    ): String = subMatches(text, count) { match -> repl(PyRegexMatch(text, match)) }
+
+    private inline fun subMatches(
+        text: String,
+        count: Int,
+        replacer: (MatchResult) -> String,
+    ): String {
+        val matches = regex.findAll(text).toList()
+        if (matches.isEmpty()) return text
+        val limit = if (count > 0) count else matches.size
+        val out = StringBuilder(text.length)
+        var lastIndex = 0
+        var replaced = 0
+        for (match in matches) {
+            if (replaced >= limit) break
+            out.append(text, lastIndex, match.range.first)
+            out.append(replacer(match))
+            lastIndex = match.range.last + 1
+            replaced++
+        }
+        out.append(text, lastIndex, text.length)
+        return out.toString()
+    }
+
     public fun findall(text: String): List<Any> {
         val matches = regex.findAll(text).toList()
         if (matches.isEmpty()) return emptyList()
@@ -162,6 +196,77 @@ public class PyPattern(
             return out.toString()
         }
 
+        private fun renderPythonReplacement(
+            repl: String,
+            match: MatchResult,
+        ): String {
+            val out = StringBuilder(repl.length)
+            var idx = 0
+            while (idx < repl.length) {
+                val ch = repl[idx]
+                if (ch == '\\' && idx + 1 < repl.length) {
+                    val next = repl[idx + 1]
+                    when {
+                        next == '\\' -> {
+                            out.append('\\')
+                            idx += 2
+                        }
+                        next == 'n' -> {
+                            out.append('\n')
+                            idx += 2
+                        }
+                        next == 't' -> {
+                            out.append('\t')
+                            idx += 2
+                        }
+                        next == 'r' -> {
+                            out.append('\r')
+                            idx += 2
+                        }
+                        next in '1'..'9' -> {
+                            var groupIndex = next - '0'
+                            var step = 2
+                            if (idx + 2 < repl.length && repl[idx + 2].isDigit()) {
+                                val twoDigit = groupIndex * 10 + (repl[idx + 2] - '0')
+                                if (twoDigit < match.groupValues.size) {
+                                    groupIndex = twoDigit
+                                    step = 3
+                                }
+                            }
+                            if (groupIndex >= match.groupValues.size) {
+                                throw IndexOutOfBoundsException("invalid group reference $groupIndex")
+                            }
+                            out.append(match.groups[groupIndex]?.value.orEmpty())
+                            idx += step
+                        }
+                        next == 'g' && idx + 2 < repl.length && repl[idx + 2] == '<' -> {
+                            val closeIdx = repl.indexOf('>', startIndex = idx + 3)
+                            if (closeIdx > idx + 3) {
+                                val groupSpec = repl.substring(idx + 3, closeIdx)
+                                val groupIndex = groupSpec.toIntOrNull()
+                                if (groupIndex == null || groupIndex < 0 || groupIndex >= match.groupValues.size) {
+                                    throw IndexOutOfBoundsException("invalid group reference $groupSpec")
+                                }
+                                out.append(match.groups[groupIndex]?.value.orEmpty())
+                                idx = closeIdx + 1
+                            } else {
+                                out.append(ch).append(next)
+                                idx += 2
+                            }
+                        }
+                        else -> {
+                            out.append(ch).append(next)
+                            idx += 2
+                        }
+                    }
+                    continue
+                }
+                out.append(ch)
+                idx++
+            }
+            return out.toString()
+        }
+
         private fun buildKotlinRegex(
             pattern: String,
             flags: Int,
@@ -213,4 +318,20 @@ public object PyRegex {
         text: String,
         flags: Int = 0,
     ): List<PyRegexMatch> = PyPattern(pattern, flags).finditer(text)
+
+    public fun sub(
+        pattern: String,
+        repl: String,
+        text: String,
+        count: Int = 0,
+        flags: Int = 0,
+    ): String = PyPattern(pattern, flags).sub(repl, text, count)
+
+    public fun sub(
+        pattern: String,
+        repl: (PyRegexMatch) -> String,
+        text: String,
+        count: Int = 0,
+        flags: Int = 0,
+    ): String = PyPattern(pattern, flags).sub(repl, text, count)
 }
