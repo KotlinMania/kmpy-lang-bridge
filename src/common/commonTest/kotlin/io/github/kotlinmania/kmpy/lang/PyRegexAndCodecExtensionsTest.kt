@@ -37,6 +37,11 @@ class PyRegexAndCodecExtensionsTest {
 
         val dotAllPattern = PyRegex.compile("a.b", PyRegex.DOTALL)
         assertNotNull(dotAllPattern.match("a\nb"))
+
+        val unquotedKey = PyRegex.compile("([^=\\#\\s]+)")
+        val keyMatch = unquotedKey.match("foo_bar=1")
+        assertNotNull(keyMatch)
+        assertEquals("foo_bar", keyMatch.group(1))
     }
 
     @Test

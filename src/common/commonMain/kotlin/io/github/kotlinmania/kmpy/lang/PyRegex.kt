@@ -214,14 +214,14 @@ public class PyPattern(
          * rejects as invalid escapes while preserving genuine escaped backslashes (`\\"`).
          */
         private fun stripQuoteIdentityEscapes(pattern: String): String {
-            if (!pattern.contains("\\\"") && !pattern.contains("\\'")) return pattern
+            if ('\\' !in pattern) return pattern
             val out = StringBuilder(pattern.length)
             var idx = 0
             while (idx < pattern.length) {
                 val ch = pattern[idx]
                 if (ch == '\\' && idx + 1 < pattern.length) {
                     val next = pattern[idx + 1]
-                    if (next == '"' || next == '\'') {
+                    if (next in "\"'#,:;!%&=@_`~<> ") {
                         out.append(next)
                     } else {
                         out.append(ch).append(next)
