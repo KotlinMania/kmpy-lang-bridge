@@ -314,8 +314,69 @@ public fun pyBytesDecode(
         }
         "utf-32-be", "utf-32be" -> decodeUtf32Bytes(data, 0, bigEndian = true)
         "utf-32-le", "utf-32le" -> decodeUtf32Bytes(data, 0, bigEndian = false)
-        else -> throw IllegalArgumentException("Unsupported encoding: $encoding")
+        "punycode" -> decodePunycodeBytes(data, errors)
+        else -> {
+            val codecInfo = PyCodecs.lookup(encoding)
+            if (codecInfo != null) {
+                codecInfo.decode(data, errors).first as String
+            } else {
+                throw IllegalArgumentException("Unsupported encoding: $encoding")
+            }
+        }
     }
+}
+
+public fun pyStrEncode(
+    text: String,
+    encoding: String = "utf-8",
+    errors: String = "strict",
+): ByteArray {
+    val norm = encoding.lowercase().replace('_', '-')
+    return when (norm) {
+        "utf-8", "utf8" -> text.encodeToByteArray()
+        "ascii", "us-ascii" -> encodeSingleByteCharset(text, maxCode = 0x7F, codecName = "ascii", errors = errors)
+        "latin-1", "latin1", "iso-8859-1" ->
+            encodeSingleByteCharset(text, maxCode = 0xFF, codecName = "latin-1", errors = errors)
+        "punycode" -> encodePunycodeBytes(text)
+        else -> {
+            val codecInfo = PyCodecs.lookup(encoding)
+            if (codecInfo != null) {
+                codecInfo.encode(text, errors).first as ByteArray
+            } else {
+                throw IllegalArgumentException("Unsupported encoding: $encoding")
+            }
+        }
+    }
+}
+
+private fun encodeSingleByteCharset(
+    text: String,
+    maxCode: Int,
+    codecName: String,
+    errors: String,
+): ByteArray {
+    val out = ArrayList<Byte>(text.length)
+    var i = 0
+    while (i < text.length) {
+        val ch = text[i]
+        val code = ch.code
+        if (code <= maxCode) {
+            out.add(code.toByte())
+            i++
+        } else {
+            when (errors) {
+                "ignore" -> Unit
+                "replace" -> out.add('?'.code.toByte())
+                else -> throw PyUnicodeEncodeError("UnicodeEncodeError: $codecName codec can't encode character")
+            }
+            if (ch.isHighSurrogate() && i + 1 < text.length && text[i + 1].isLowSurrogate()) {
+                i += 2
+            } else {
+                i++
+            }
+        }
+    }
+    return out.toByteArray()
 }
 
 private fun decodeAsciiBytes(
@@ -331,7 +392,7 @@ private fun decodeAsciiBytes(
                 when (errors) {
                     "ignore" -> Unit
                     "replace" -> append('\uFFFD')
-                    else -> throw IllegalArgumentException("UnicodeDecodeError: ascii byte out of range")
+                    else -> throw PyUnicodeDecodeError("UnicodeDecodeError: ascii byte out of range")
                 }
             }
         }
@@ -350,7 +411,7 @@ private fun decodeUtf8Bytes(
         try {
             return slice.decodeToString(throwOnInvalidSequence = true)
         } catch (err: CharacterCodingException) {
-            throw IllegalArgumentException("UnicodeDecodeError: invalid utf-8 sequence", err)
+            throw PyUnicodeDecodeError("UnicodeDecodeError: invalid utf-8 sequence", err)
         }
     }
     return slice.decodeToString(throwOnInvalidSequence = false)
@@ -362,7 +423,7 @@ private fun decodeUtf16Bytes(
     bigEndian: Boolean,
 ): String {
     if ((data.size - startOffset) % 2 != 0) {
-        throw IllegalArgumentException("UnicodeDecodeError: truncated utf-16 data")
+        throw PyUnicodeDecodeError("UnicodeDecodeError: truncated utf-16 data")
     }
     return buildString {
         var i = startOffset
@@ -382,7 +443,7 @@ private fun decodeUtf32Bytes(
     bigEndian: Boolean,
 ): String {
     if ((data.size - startOffset) % 4 != 0) {
-        throw IllegalArgumentException("UnicodeDecodeError: truncated utf-32 data")
+        throw PyUnicodeDecodeError("UnicodeDecodeError: truncated utf-32 data")
     }
     return buildString {
         var i = startOffset
@@ -404,9 +465,228 @@ private fun decodeUtf32Bytes(
                 append((0xD800 + (u ushr 10)).toChar())
                 append((0xDC00 + (u and 0x3FF)).toChar())
             } else {
-                throw IllegalArgumentException("UnicodeDecodeError: code point out of range: $cp")
+                throw PyUnicodeDecodeError("UnicodeDecodeError: code point out of range: $cp")
             }
             i += 4
+        }
+    }
+}
+
+private const val PUNYCODE_BASE = 36
+private const val PUNYCODE_TMIN = 1
+private const val PUNYCODE_TMAX = 26
+private const val PUNYCODE_SKEW = 38
+private const val PUNYCODE_DAMP = 700
+private const val PUNYCODE_INITIAL_BIAS = 72
+private const val PUNYCODE_INITIAL_N = 128
+
+private fun adaptPunycodeBias(
+    delta: Int,
+    numPoints: Int,
+    firstTime: Boolean,
+): Int {
+    var d = if (firstTime) delta / PUNYCODE_DAMP else delta ushr 1
+    d += d / numPoints
+    var k = 0
+    val limit = ((PUNYCODE_BASE - PUNYCODE_TMIN) * PUNYCODE_TMAX) / 2
+    while (d > limit) {
+        d /= (PUNYCODE_BASE - PUNYCODE_TMIN)
+        k += PUNYCODE_BASE
+    }
+    return k + (((PUNYCODE_BASE - PUNYCODE_TMIN + 1) * d) / (d + PUNYCODE_SKEW))
+}
+
+private fun punycodeEncodeDigit(digit: Int): Byte =
+    if (digit < 26) {
+        ('a'.code + digit).toByte()
+    } else {
+        ('0'.code + (digit - 26)).toByte()
+    }
+
+private fun punycodeDecodeDigit(byteVal: Int): Int =
+    when (byteVal) {
+        in 'a'.code..'z'.code -> byteVal - 'a'.code
+        in 'A'.code..'Z'.code -> byteVal - 'A'.code
+        in '0'.code..'9'.code -> byteVal - '0'.code + 26
+        else -> -1
+    }
+
+private fun toUnicodeCodePoints(text: String): List<Int> {
+    val cps = ArrayList<Int>(text.length)
+    var i = 0
+    while (i < text.length) {
+        val hi = text[i]
+        if (hi.isHighSurrogate() && i + 1 < text.length && text[i + 1].isLowSurrogate()) {
+            val lo = text[i + 1]
+            val cp = 0x10000 + (((hi.code - 0xD800) shl 10) or (lo.code - 0xDC00))
+            cps.add(cp)
+            i += 2
+        } else {
+            cps.add(hi.code)
+            i++
+        }
+    }
+    return cps
+}
+
+private fun encodePunycodeBytes(text: String): ByteArray {
+    val codePoints = toUnicodeCodePoints(text)
+    if (codePoints.isEmpty()) return ByteArray(0)
+    val out = ArrayList<Byte>(codePoints.size * 2)
+    var basicCount = 0
+    for (cp in codePoints) {
+        if (cp < 0x80) {
+            out.add(cp.toByte())
+            basicCount++
+        }
+    }
+    if (basicCount > 0) {
+        out.add('-'.code.toByte())
+    }
+    var handled = basicCount
+    var n = PUNYCODE_INITIAL_N
+    var delta = 0L
+    var bias = PUNYCODE_INITIAL_BIAS
+    val total = codePoints.size
+    while (handled < total) {
+        var nextM = Int.MAX_VALUE
+        for (cp in codePoints) {
+            if (cp >= n && cp < nextM) {
+                nextM = cp
+            }
+        }
+        delta += (nextM - n).toLong() * (handled + 1).toLong()
+        n = nextM
+        for (cp in codePoints) {
+            if (cp < n) {
+                delta++
+            } else if (cp == n) {
+                var q = delta
+                var k = PUNYCODE_BASE
+                while (true) {
+                    val t =
+                        when {
+                            k <= bias -> PUNYCODE_TMIN
+                            k >= bias + PUNYCODE_TMAX -> PUNYCODE_TMAX
+                            else -> k - bias
+                        }
+                    if (q < t) break
+                    val digit = t + ((q - t) % (PUNYCODE_BASE - t)).toInt()
+                    out.add(punycodeEncodeDigit(digit))
+                    q = (q - t) / (PUNYCODE_BASE - t)
+                    k += PUNYCODE_BASE
+                }
+                out.add(punycodeEncodeDigit(q.toInt()))
+                bias = adaptPunycodeBias(delta.toInt(), handled + 1, handled == basicCount)
+                delta = 0L
+                handled++
+            }
+        }
+        delta++
+        n++
+    }
+    return out.toByteArray()
+}
+
+private fun decodePunycodeBytes(
+    data: ByteArray,
+    errors: String,
+): String {
+    if (data.isEmpty()) return ""
+    var delim = -1
+    for (idx in data.indices) {
+        if (data[idx] == '-'.code.toByte()) {
+            delim = idx
+        }
+    }
+    val output = ArrayList<Int>(data.size)
+    val startIdx =
+        if (delim >= 0) {
+            for (i in 0 until delim) {
+                val b = data[i].toInt() and 0xFF
+                if (b >= 0x80) {
+                    if (errors == "ignore") continue
+                    if (errors == "replace") {
+                        output.add(0xFFFD)
+                        continue
+                    }
+                    throw PyUnicodeDecodeError("UnicodeDecodeError: non-ASCII character in punycode basic portion")
+                }
+                output.add(b)
+            }
+            delim + 1
+        } else {
+            0
+        }
+    var n = PUNYCODE_INITIAL_N
+    var bias = PUNYCODE_INITIAL_BIAS
+    var i = 0L
+    var pos = startIdx
+    outer@ while (pos < data.size) {
+        val oldI = i
+        var w = 1L
+        var k = PUNYCODE_BASE
+        while (true) {
+            if (pos >= data.size) {
+                if (errors == "replace") {
+                    output.add(0xFFFD)
+                    break@outer
+                }
+                if (errors == "ignore") {
+                    break@outer
+                }
+                throw PyUnicodeDecodeError("UnicodeDecodeError: incomplete punycode input")
+            }
+            val digit = punycodeDecodeDigit(data[pos++].toInt() and 0xFF)
+            if (digit < 0) {
+                when (errors) {
+                    "ignore" -> continue@outer
+                    "replace" -> {
+                        output.add(0xFFFD)
+                        continue@outer
+                    }
+                    else -> throw PyUnicodeDecodeError("UnicodeDecodeError: invalid punycode digit")
+                }
+            }
+            val added = digit.toLong() * w
+            i += added
+            if (i > 0x7FFFFFFFL) {
+                throw PyUnicodeDecodeError("UnicodeDecodeError: punycode overflow")
+            }
+            val t =
+                when {
+                    k <= bias -> PUNYCODE_TMIN
+                    k >= bias + PUNYCODE_TMAX -> PUNYCODE_TMAX
+                    else -> k - bias
+                }
+            if (digit < t) break
+            w *= (PUNYCODE_BASE - t).toLong()
+            k += PUNYCODE_BASE
+        }
+        val outLen = output.size + 1
+        bias = adaptPunycodeBias((i - oldI).toInt(), outLen, oldI == 0L)
+        n += (i / outLen).toInt()
+        i %= outLen
+        if (n > 0x10FFFF || n in 0xD800..0xDFFF) {
+            when (errors) {
+                "ignore" -> Unit
+                "replace" -> output.add(i.toInt(), 0xFFFD)
+                else -> throw PyUnicodeDecodeError("UnicodeDecodeError: decoded punycode code point out of range: $n")
+            }
+        } else {
+            output.add(i.toInt(), n)
+        }
+        i++
+    }
+    return buildString(output.size) {
+        for (cp in output) {
+            if (cp <= 0xFFFF) {
+                append(cp.toChar())
+            } else {
+                val u = cp - 0x10000
+                append((0xD800 + (u ushr 10)).toChar())
+                append((0xDC00 + (u and 0x3FF)).toChar())
+            }
         }
     }
 }
