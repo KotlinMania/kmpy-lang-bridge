@@ -489,6 +489,8 @@ public class PyByteArray {
         errors: String = "strict",
     ): String = pyBytesDecode(toByteArray(), encoding, errors)
 
+    public fun isascii(): Boolean = pyBytesIsAscii(toByteArray())
+
     public fun toByteArray(): ByteArray = buffer.copyOfRange(head, tail)
 
     public fun contentEquals(other: ByteArray): Boolean {

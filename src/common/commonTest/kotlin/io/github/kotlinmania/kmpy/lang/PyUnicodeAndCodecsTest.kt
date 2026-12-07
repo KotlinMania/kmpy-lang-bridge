@@ -141,4 +141,46 @@ class PyUnicodeAndCodecsTest {
         assertEquals(2, err.code)
         assertTrue(err.message?.contains("error:") == true)
     }
+
+    @Test
+    fun testUnicodeStrAndBytesHelpers() {
+        assertEquals("A", pyChr(0x41))
+        assertEquals("\uD804\uDD80", pyChr(0x11180))
+        assertFailsWith<IllegalArgumentException> { pyChr(-1) }
+        assertFailsWith<IllegalArgumentException> { pyChr(0x110000) }
+
+        assertEquals(0x41, pyOrd("A"))
+        assertEquals(0x41, pyOrd('A'))
+        assertEquals(0x11180, pyOrd("\uD804\uDD80"))
+        assertFailsWith<IllegalArgumentException> { pyOrd("") }
+        assertFailsWith<IllegalArgumentException> { pyOrd("ab") }
+
+        val astral = "a\uD804\uDD80b"
+        assertEquals(3, pyStrLen(astral))
+        assertEquals(listOf("a", "\uD804\uDD80", "b"), pyStrCodePoints(astral))
+        assertEquals("\uD804\uDD80", pyStrAt(astral, 1))
+        assertEquals("b", pyStrAt(astral, -1))
+        assertFailsWith<IndexOutOfBoundsException> { pyStrAt(astral, 3) }
+
+        assertEquals("", pyStrSlice("a", start = 2, end = 4))
+        assertEquals("ab", pyStrSlice("ab", start = null, end = 4))
+        assertEquals("\uD804\uDD80", pyStrSlice(astral, start = 1, end = 2))
+        assertEquals("a\uD804\uDD80", pyStrSlice(astral, start = null, end = -1))
+
+        assertEquals("abc", pyStrFromBytes(byteArrayOf(0x61, 0x62, 0x63), "ascii"))
+        assertEquals("abc", pyStrFromBytes(PyByteArray(byteArrayOf(0x61, 0x62, 0x63)), "ascii"))
+        assertFailsWith<PyUnicodeDecodeError> { pyStrFromBytes(byteArrayOf(0xFF.toByte()), "ascii") }
+        assertFailsWith<IllegalArgumentException> { pyStrFromBytes("already str", "ascii") }
+
+        assertTrue(pyBytesIsAscii(byteArrayOf(0x00, 0x7F)))
+        assertFalse(pyBytesIsAscii(byteArrayOf(0x80.toByte())))
+        assertTrue(PyByteArray(byteArrayOf(0x61)).isascii())
+
+        assertEquals(3, pyLen(astral))
+        assertEquals(2, pyLen(byteArrayOf(1, 2)))
+        assertEquals(1, pyLen(PyByteArray(byteArrayOf(7))))
+        assertEquals(2, pyLen(listOf("x", "y")))
+        assertEquals(1, pyLen(mapOf("k" to 1)))
+        assertFailsWith<IllegalArgumentException> { pyLen(42) }
+    }
 }

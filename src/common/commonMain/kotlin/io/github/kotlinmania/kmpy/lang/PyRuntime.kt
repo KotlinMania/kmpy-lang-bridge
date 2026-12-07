@@ -202,12 +202,28 @@ public fun pyTruth(value: Any?): Boolean =
 
 private const val UNSIGNED_BYTE_MASK: Int = 0xFF
 
+public fun pyLen(value: Any?): Int =
+    when (value) {
+        is String -> pyStrLen(value)
+        is ByteArray -> value.size
+        is PyByteArray -> value.size
+        is Collection<*> -> value.size
+        is Map<*, *> -> value.size
+        is IntArray -> value.size
+        is LongArray -> value.size
+        is DoubleArray -> value.size
+        else -> {
+            val typeName = value?.let { it::class.simpleName } ?: "NoneType"
+            throw IllegalArgumentException("object of type '$typeName' has no len()")
+        }
+    }
+
 public fun pyAsIterable(value: Any?): Iterable<Any?> =
     when (value) {
         is Iterable<*> -> value
         is ByteArray -> value.map { it.toInt() and UNSIGNED_BYTE_MASK }
         is PyByteArray -> value.toByteArray().map { it.toInt() and UNSIGNED_BYTE_MASK }
-        is String -> value.map { it.toString() }
+        is String -> pyStrCodePoints(value)
         is Map<*, *> -> value.keys
         else -> throw IllegalArgumentException("Object is not iterable: $value")
     }
