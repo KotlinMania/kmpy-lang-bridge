@@ -63,13 +63,7 @@ public object PyOs {
 }
 
 public object PyImportlibMetadata {
-    private val versions: MutableMap<String, String> =
-        mutableMapOf(
-            "microsoft-teams-api" to "2.2.1",
-            "microsoft-teams-apps" to "2.2.1",
-            "microsoft-teams-common" to "2.2.1",
-            "microsoft-teams-cards" to "2.2.1",
-        )
+    private val versions: MutableMap<String, String> = mutableMapOf()
 
     public fun version(distributionName: String): String =
         versions[distributionName]
@@ -119,4 +113,93 @@ public fun <K, V> MutableMap<K, V>.pyPopItem(last: Boolean = true): Pair<K, V> {
     @Suppress("UNCHECKED_CAST")
     val value = remove(key) as V
     return key to value
+}
+
+public interface PyContextManager<out T> {
+    public fun enter(): T
+
+    public fun exit()
+
+    public fun exit(exception: Throwable?): Boolean {
+        exit()
+        return false
+    }
+}
+
+@Suppress("TooGenericExceptionCaught")
+public inline fun <T, R> PyContextManager<T>.pyUse(block: (T) -> R): R {
+    val resource = enter()
+    var exited = false
+    return try {
+        block(resource)
+    } catch (t: Throwable) {
+        exited = true
+        if (exit(t)) {
+            @Suppress("UNCHECKED_CAST")
+            null as R
+        } else {
+            throw t
+        }
+    } finally {
+        if (!exited) {
+            exit(null)
+        }
+    }
+}
+
+public interface PyValueEnum<T> {
+    public val value: T
+}
+
+public fun pyTruth(value: Any?): Boolean =
+    when (value) {
+        null -> false
+        is Boolean -> value
+        is Int -> value != 0
+        is Long -> value != 0L
+        is Double -> value != 0.0
+        is Float -> value != 0.0f
+        is String -> value.isNotEmpty()
+        is ByteArray -> value.isNotEmpty()
+        is Collection<*> -> value.isNotEmpty()
+        is Map<*, *> -> value.isNotEmpty()
+        else -> true
+    }
+
+private const val UNSIGNED_BYTE_MASK: Int = 0xFF
+
+public fun pyAsIterable(value: Any?): Iterable<Any?> =
+    when (value) {
+        is Iterable<*> -> value
+        is ByteArray -> value.map { it.toInt() and UNSIGNED_BYTE_MASK }
+        is String -> value.map { it.toString() }
+        is Map<*, *> -> value.keys
+        else -> throw IllegalArgumentException("Object is not iterable: $value")
+    }
+
+public fun pyAsStringMap(
+    raw: Any?,
+    name: String,
+): Map<String, Any?> {
+    val map =
+        raw as? Map<*, *>
+            ?: throw IllegalArgumentException("Expected mapping for '$name', got ${raw?.let { it::class.simpleName } ?: "null"}")
+    val out = LinkedHashMap<String, Any?>()
+    for ((k, v) in map) {
+        val key =
+            k as? String
+                ?: throw IllegalArgumentException("Expected String key for '$name', got ${k?.let { it::class.simpleName } ?: "null"}")
+        out[key] = v
+    }
+    return out
+}
+
+public fun pyAsList(
+    raw: Any?,
+    name: String,
+): List<Any?> {
+    val list =
+        raw as? List<*>
+            ?: throw IllegalArgumentException("Expected list for '$name', got ${raw?.let { it::class.simpleName } ?: "null"}")
+    return list.toList()
 }

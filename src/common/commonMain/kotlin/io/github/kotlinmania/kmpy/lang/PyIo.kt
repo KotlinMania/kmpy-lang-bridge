@@ -1,5 +1,25 @@
 package io.github.kotlinmania.kmpy.lang
 
+public interface PyByteSource {
+    public fun read(): ByteArray
+}
+
+public class PyBytesIO(
+    private val data: ByteArray,
+) : PyByteSource {
+    private var pos: Int = 0
+
+    public fun seek(offset: Int) {
+        pos = offset.coerceIn(0, data.size)
+    }
+
+    override fun read(): ByteArray {
+        val slice = data.copyOfRange(pos, data.size)
+        pos = data.size
+        return slice
+    }
+}
+
 public abstract class PyTextIO : PyContextManager<PyTextIO> {
     public abstract fun read(size: Int = -1): String
 
@@ -89,4 +109,6 @@ public class PyStringIO(
 
 public object PyIo {
     public fun StringIO(initialValue: String = ""): PyStringIO = PyStringIO(initialValue)
+
+    public fun BytesIO(data: ByteArray = ByteArray(0)): PyBytesIO = PyBytesIO(data)
 }

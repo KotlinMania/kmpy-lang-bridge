@@ -7,7 +7,7 @@ import kotlin.test.assertTrue
 class PyLoggingTest {
     @Test
     fun logRecordAndJsonDumps() {
-        val record = PyLogRecord(name = "teams.test", levelName = "info", msg = "hello")
+        val record = PyLogRecord(name = "app.test", levelName = "info", msg = "hello")
         assertEquals("hello", record.getMessage())
         assertTrue(PyLogFilter().filter(record))
         assertEquals("hello", PyLogFormatter().format(record))

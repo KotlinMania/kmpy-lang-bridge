@@ -93,22 +93,6 @@ public object PyJson {
             }
             is String -> appendJsonString(out, value)
             is PyValueEnum<*> -> appendJsonValue(out, value.value, sortKeys, compact, separators, default, active)
-            is PyModelDumpable -> {
-                enterActive(active, value)
-                try {
-                    appendJsonValue(
-                        out,
-                        value.modelDump(byAlias = true, excludeNone = true),
-                        sortKeys,
-                        compact,
-                        separators,
-                        default,
-                        active,
-                    )
-                } finally {
-                    active.removeAt(active.lastIndex)
-                }
-            }
             is PyStringMutableMapping -> {
                 enterActive(active, value)
                 try {
@@ -207,5 +191,267 @@ public object PyJson {
             }
         }
         out.append('"')
+    }
+}
+
+public class PyJsonDecodeError(
+    message: String,
+    public val pos: Int,
+) : IllegalArgumentException(message)
+
+public fun pyJsonLoads(
+    text: String,
+    parseInt: ((String) -> Any?)? = null,
+): Any? = JsonDecoder(text, parseInt).parseRoot()
+
+private class JsonDecoder(
+    private val src: String,
+    private val parseInt: ((String) -> Any?)?,
+) {
+    private var index: Int = 0
+
+    fun parseRoot(): Any? {
+        skipWs()
+        if (index >= src.length) {
+            throw PyJsonDecodeError("Expecting value", 0)
+        }
+        val value = parseValue()
+        skipWs()
+        if (index < src.length) {
+            throw PyJsonDecodeError("Extra data at position $index", index)
+        }
+        return value
+    }
+
+    private fun skipWs() {
+        while (index < src.length) {
+            val ch = src[index]
+            if (ch == ' ' || ch == '\t' || ch == '\r' || ch == '\n') {
+                index++
+            } else {
+                break
+            }
+        }
+    }
+
+    private sealed interface JsonContainer {
+        class Arr(
+            val items: ArrayList<Any?> = ArrayList(),
+        ) : JsonContainer
+
+        class Obj(
+            val map: LinkedHashMap<String, Any?> = LinkedHashMap(),
+            var pendingKey: String = "",
+        ) : JsonContainer
+    }
+
+    private fun readObjectKeyAndColon(obj: JsonContainer.Obj) {
+        skipWs()
+        if (index >= src.length || src[index] != '"') {
+            throw PyJsonDecodeError("Expected property name at $index", index)
+        }
+        obj.pendingKey = parseString()
+        skipWs()
+        if (index >= src.length || src[index] != ':') {
+            throw PyJsonDecodeError("Expected ':' at $index", index)
+        }
+        index++
+    }
+
+    private fun parseValue(): Any? {
+        val stack = ArrayList<JsonContainer>()
+        while (true) {
+            skipWs()
+            if (index >= src.length) {
+                throw PyJsonDecodeError("Unexpected end of JSON at $index", index)
+            }
+            var completedValue: Any?
+            when (src[index]) {
+                '{' -> {
+                    index++
+                    skipWs()
+                    if (index < src.length && src[index] == '}') {
+                        index++
+                        completedValue = LinkedHashMap<String, Any?>()
+                    } else {
+                        val obj = JsonContainer.Obj()
+                        readObjectKeyAndColon(obj)
+                        stack.add(obj)
+                        continue
+                    }
+                }
+                '[' -> {
+                    index++
+                    skipWs()
+                    if (index < src.length && src[index] == ']') {
+                        index++
+                        completedValue = ArrayList<Any?>()
+                    } else {
+                        stack.add(JsonContainer.Arr())
+                        continue
+                    }
+                }
+                '"' -> completedValue = parseString()
+                't' -> completedValue = parseLiteral("true", true)
+                'f' -> completedValue = parseLiteral("false", false)
+                'n' -> completedValue = parseLiteral("null", null)
+                'I' -> completedValue = parseLiteral("Infinity", Double.POSITIVE_INFINITY)
+                'N' -> completedValue = parseLiteral("NaN", Double.NaN)
+                '-' ->
+                    completedValue =
+                        if (src.startsWith("-Infinity", index)) {
+                            parseLiteral("-Infinity", Double.NEGATIVE_INFINITY)
+                        } else {
+                            parseNumber()
+                        }
+                else -> completedValue = parseNumber()
+            }
+            var needNextValue = false
+            while (stack.isNotEmpty()) {
+                val top = stack.last()
+                when (top) {
+                    is JsonContainer.Arr -> {
+                        top.items += completedValue
+                        skipWs()
+                        if (index >= src.length) {
+                            throw PyJsonDecodeError("Unterminated array at $index", index)
+                        }
+                        when (src[index]) {
+                            ',' -> {
+                                index++
+                                needNextValue = true
+                                break
+                            }
+                            ']' -> {
+                                index++
+                                completedValue = top.items
+                                stack.removeAt(stack.lastIndex)
+                            }
+                            else -> throw PyJsonDecodeError("Expected ',' or ']' at $index", index)
+                        }
+                    }
+                    is JsonContainer.Obj -> {
+                        top.map[top.pendingKey] = completedValue
+                        skipWs()
+                        if (index >= src.length) {
+                            throw PyJsonDecodeError("Unterminated object at $index", index)
+                        }
+                        when (src[index]) {
+                            ',' -> {
+                                index++
+                                readObjectKeyAndColon(top)
+                                needNextValue = true
+                                break
+                            }
+                            '}' -> {
+                                index++
+                                completedValue = top.map
+                                stack.removeAt(stack.lastIndex)
+                            }
+                            else -> throw PyJsonDecodeError("Expected ',' or '}' at $index", index)
+                        }
+                    }
+                }
+            }
+            if (!needNextValue) {
+                return completedValue
+            }
+        }
+    }
+
+    private fun parseLiteral(
+        literal: String,
+        value: Any?,
+    ): Any? {
+        if (!src.startsWith(literal, index)) {
+            throw PyJsonDecodeError("Invalid literal at $index", index)
+        }
+        index += literal.length
+        return value
+    }
+
+    private fun parseString(): String {
+        index++
+        val sb = StringBuilder()
+        while (index < src.length) {
+            val ch = src[index++]
+            when (ch) {
+                '"' -> return sb.toString()
+                '\\' -> sb.append(parseEscape())
+                else -> {
+                    if (ch.code < 0x20) {
+                        throw PyJsonDecodeError("Control char in string at ${index - 1}", index - 1)
+                    }
+                    sb.append(ch)
+                }
+            }
+        }
+        throw PyJsonDecodeError("Unterminated string at $index", index)
+    }
+
+    private fun parseEscape(): Char {
+        if (index >= src.length) {
+            throw PyJsonDecodeError("Unterminated escape at $index", index)
+        }
+        return when (val esc = src[index++]) {
+            '"' -> '"'
+            '\\' -> '\\'
+            '/' -> '/'
+            'b' -> '\b'
+            'f' -> '\u000C'
+            'n' -> '\n'
+            'r' -> '\r'
+            't' -> '\t'
+            'u' -> parseUnicodeEscape()
+            else -> throw PyJsonDecodeError("Invalid escape '\\$esc' at ${index - 1}", index - 1)
+        }
+    }
+
+    private fun parseUnicodeEscape(): Char {
+        if (index + 4 > src.length) {
+            throw PyJsonDecodeError("Incomplete unicode escape at $index", index)
+        }
+        val hex = src.substring(index, index + 4)
+        index += 4
+        return hex.toIntOrNull(16)?.toChar()
+            ?: throw PyJsonDecodeError("Invalid unicode escape '\\u$hex' at ${index - 4}", index - 4)
+    }
+
+    private fun parseNumber(): Any {
+        val start = index
+        if (src[index] == '-') index++
+        val intStart = index
+        while (index < src.length && src[index] in '0'..'9') index++
+        if (index == intStart) {
+            throw PyJsonDecodeError("Invalid number at $start", start)
+        }
+        var isFloat = false
+        if (index < src.length && src[index] == '.') {
+            isFloat = true
+            index++
+            val fracStart = index
+            while (index < src.length && src[index] in '0'..'9') index++
+            if (index == fracStart) {
+                throw PyJsonDecodeError("Invalid fraction at $start", start)
+            }
+        }
+        if (index < src.length && (src[index] == 'e' || src[index] == 'E')) {
+            isFloat = true
+            index++
+            if (index < src.length && (src[index] == '+' || src[index] == '-')) index++
+            val expStart = index
+            while (index < src.length && src[index] in '0'..'9') index++
+            if (index == expStart) {
+                throw PyJsonDecodeError("Invalid exponent at $start", start)
+            }
+        }
+        val raw = src.substring(start, index)
+        return if (isFloat) {
+            raw.toDoubleOrNull() ?: throw PyJsonDecodeError("Invalid double at $start", start)
+        } else if (parseInt != null) {
+            parseInt.invoke(raw) ?: 0L
+        } else {
+            raw.toLongOrNull() ?: raw.toDoubleOrNull() ?: throw PyJsonDecodeError("Invalid integer at $start", start)
+        }
     }
 }

@@ -62,20 +62,7 @@ public fun pyGetAttr(
                 "__name__" -> obj.pyName
                 else -> defaultValue
             }
-        is PyDynamicAttrs -> {
-            val dynamicValue = obj.pyGetAttrOrNull(name)
-            when {
-                dynamicValue != null -> dynamicValue
-                obj is PyModelDumpable && name == "type" -> obj.modelDump(byAlias = true)["type"] ?: defaultValue
-                else -> defaultValue
-            }
-        }
-        is PyModelDumpable ->
-            if (name == "type") {
-                obj.modelDump(byAlias = true)["type"] ?: defaultValue
-            } else {
-                defaultValue
-            }
+        is PyDynamicAttrs -> obj.pyGetAttrOrNull(name) ?: defaultValue
         is PyHashObject ->
             when (name) {
                 "digest_size" -> obj.digestSize

@@ -54,7 +54,7 @@ class PyPhase2BridgePrimitivesTest {
         assertEquals(3000, ipv6.port)
         assertEquals("/v3/attachments/abc/views/original", ipv6.path)
 
-        val split = PyUrl.urlsplit("https://teams.example/a;b?q=1#f")
+        val split = PyUrl.urlsplit("https://example.test/a;b?q=1#f")
         assertEquals("/a;b", split.path)
         assertEquals("", split.params)
 
@@ -99,7 +99,7 @@ class PyPhase2BridgePrimitivesTest {
     }
 
     @Test
-    fun otelContextManagerJsonPydanticTimeAndAsyncWork() {
+    fun contextManagerJsonTimeAsyncAndRegexWork() {
         var exitErr: Throwable? = null
         val cm =
             object : PyContextManager<String> {
@@ -118,36 +118,6 @@ class PyPhase2BridgePrimitivesTest {
             cm.pyUse { throw IllegalStateException("fail") }
         }
         assertEquals("fail", exitErr?.message)
-
-        val reader = PyOtelInMemoryMetricReader()
-        val provider = PyOtelInMemoryMeterProvider(listOf(reader))
-        PyOtelMetrics.withMeterProvider(provider) {
-            val meter = PyOtelMetrics.getMeter("Microsoft.Teams.Apps", "2.2.1")
-            val hist = meter.createHistogram("microsoft.teams.handler.duration", unit = "ms")
-            hist.record(12.5, mapOf("handler.type" to "message"))
-            hist.record(2.5, mapOf("handler.type" to "message"))
-        }
-        val metric =
-            reader
-                .getMetricsData()!!
-                .resourceMetrics
-                .single()
-                .scopeMetrics
-                .single()
-                .metrics
-                .single()
-        assertEquals("microsoft.teams.handler.duration", metric.name)
-        val hdp = metric.histogramDataPoints.single()
-        assertEquals(15.0, hdp.sum)
-        assertEquals(2L, hdp.count)
-        assertEquals(2.5, hdp.min)
-        assertEquals(12.5, hdp.max)
-
-        assertEquals("botKey", pyToCamel("bot_key"))
-        assertEquals("BotKey", pyToPascal("bot_key"))
-        val choices = PyAliasChoices(listOf("botKey", "BotKey"))
-        val found = pyLookupFieldAliases(mapOf("BotKey" to "k1"), "bot_key", choices.choices)
-        assertEquals(true to "k1", found)
 
         assertEquals("'a\\nb'", pyRepr("a\nb"))
         assertEquals("None", pyRepr(null))
@@ -172,36 +142,11 @@ class PyPhase2BridgePrimitivesTest {
         event.clear()
         assertFalse(event.isSet())
 
-        val counterReader = PyOtelInMemoryMetricReader()
-        val counterProvider = PyOtelInMemoryMeterProvider(listOf(counterReader))
-        PyOtelMetrics.withMeterProvider(counterProvider) {
-            val firstCounter = PyOtelMetrics.getMeter("Microsoft.Teams.Apps", "2.2.1").createCounter("microsoft.teams.handler.unmatched")
-            firstCounter.add(1, mapOf("activity.type" to "invoke"))
-            val secondCounter = PyOtelMetrics.getMeter("Microsoft.Teams.Apps", "2.2.1").createCounter("microsoft.teams.handler.unmatched")
-            secondCounter.add(2, mapOf("activity.type" to "invoke"))
-            val thirdCounter = PyOtelMetrics.getMeter("Microsoft.Teams.Apps", "2.2.1").createCounter("microsoft.teams.handler.unmatched")
-            thirdCounter.add(1, mapOf("activity.type" to "event"))
-        }
-        val counterMetricsData = counterReader.getMetricsData()!!
-        val counterMetric =
-            counterMetricsData
-                .resourceMetrics
-                .single()
-                .scopeMetrics
-                .single()
-                .metrics
-                .single()
-        assertEquals(2, counterMetric.dataPoints.size)
-        assertEquals(3L, counterMetric.dataPoints[0].value)
-        assertEquals(1L, counterMetric.dataPoints[1].value)
-
         val longTagRe = PyRegex.compile("<img\\b(?:[^<>\\\"']|\\\"[^\\\"]*\\\"|'[^']*')*>", PyRegex.IGNORECASE)
         val longTag = "<img itemtype=\"http://schema.skype.com/AMSImage\" " + "x".repeat(10_000) + " itemid=\"1\">"
         val foundTags = longTagRe.finditer(longTag)
         assertEquals(listOf(longTag), foundTags.map { it.group(0) })
         assertTrue(longTagRe.finditer("<".repeat(10_000)).isEmpty())
-        assertEquals(12, pyRequireInt(12, "deadline_ms"))
-        assertFailsWith<PyValidationException> { pyRequireInt(12.5, "deadline_ms") }
     }
 
     @Test

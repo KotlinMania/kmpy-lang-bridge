@@ -6,52 +6,11 @@ import kotlin.test.assertFailsWith
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
-class PyOtelAndRuntimeTest {
-    @Test
-    fun otelNoopAndInMemoryProvidersWork() {
-        val noopTracer = PyOtelTrace.getTracer("Microsoft.Teams.Api", "2.2.1")
-        val used =
-            noopTracer
-                .startAsCurrentSpan(
-                    "microsoft.teams.api.client",
-                    attributes = mapOf("operation" to "create"),
-                    kind = PyOtelSpanKind.CLIENT,
-                    recordException = false,
-                    setStatusOnException = false,
-                ).pyUse { span ->
-                    span.setAttribute("activity.id", "act-1")
-                    span.recordException(IllegalStateException("boom"))
-                    span.setStatus(PyOtelStatus(PyOtelStatusCode.ERROR, "boom"))
-                    "ok"
-                }
-        assertEquals("ok", used)
-
-        val reader = PyOtelInMemoryMetricReader()
-        val provider = PyOtelInMemoryMeterProvider(listOf(reader))
-        PyOtelMetrics.withMeterProvider(provider) {
-            val meter = PyOtelMetrics.getMeter("Microsoft.Teams.Api", version = "2.2.1")
-            val calls = meter.createCounter("microsoft.teams.outbound.calls")
-            calls.add(1, mapOf("operation" to "create"))
-        }
-        val metrics =
-            reader
-                .getMetricsData()!!
-                .resourceMetrics
-                .single()
-                .scopeMetrics
-                .single()
-                .metrics
-        assertEquals(1, metrics.size)
-        assertEquals("microsoft.teams.outbound.calls", metrics[0].name)
-        assertEquals(1L, metrics[0].dataPoints.single().value)
-        assertEquals(mapOf<String, Any?>("operation" to "create"), metrics[0].dataPoints.single().attributes)
-        provider.shutdown()
-        assertTrue(provider.isShutdown())
-    }
-
+class PyRuntimeTest {
     @Test
     fun runtimeEnvironMetadataUrlQuoteLoggingAndCallable2Work() {
-        assertEquals("2.2.1", PyImportlibMetadata.version("microsoft-teams-api"))
+        PyImportlibMetadata.registerVersion("sample-dist", "1.0.0")
+        assertEquals("1.0.0", PyImportlibMetadata.version("sample-dist"))
         assertFailsWith<IllegalArgumentException> {
             PyImportlibMetadata.version("missing-dist")
         }

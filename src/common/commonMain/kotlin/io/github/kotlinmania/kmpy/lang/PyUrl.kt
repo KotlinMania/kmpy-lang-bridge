@@ -221,3 +221,72 @@ public object PyUrl {
         return hostname to port
     }
 }
+
+private fun isUnreserved(ch: Char): Boolean =
+    ch in 'A'..'Z' || ch in 'a'..'z' || ch in '0'..'9' || ch == '-' || ch == '_' || ch == '.' || ch == '~'
+
+private const val HEX_DIGITS = "0123456789ABCDEF"
+
+internal fun percentEncode(
+    text: String,
+    spaceAsPlus: Boolean = false,
+): String {
+    val bytes = text.encodeToByteArray()
+    val sb = StringBuilder(bytes.size)
+    for (b in bytes) {
+        val code = b.toInt() and 0xFF
+        val ch = code.toChar()
+        when {
+            spaceAsPlus && ch == ' ' -> sb.append('+')
+            isUnreserved(ch) -> sb.append(ch)
+            else -> {
+                sb.append('%')
+                sb.append(HEX_DIGITS[code ushr 4])
+                sb.append(HEX_DIGITS[code and 0x0F])
+            }
+        }
+    }
+    return sb.toString()
+}
+
+internal fun percentDecode(text: String): String {
+    val bytes = ArrayList<Byte>(text.length)
+    var i = 0
+    while (i < text.length) {
+        val ch = text[i]
+        if (ch == '%' && i + 2 < text.length) {
+            val hi = text[i + 1].digitToIntOrNull(16)
+            val lo = text[i + 2].digitToIntOrNull(16)
+            if (hi != null && lo != null) {
+                bytes += ((hi shl 4) or lo).toByte()
+                i += 3
+                continue
+            }
+        }
+        val encoded = if (ch == '+') " ".encodeToByteArray() else ch.toString().encodeToByteArray()
+        for (b in encoded) bytes += b
+        i++
+    }
+    return bytes.toByteArray().decodeToString()
+}
+
+public fun pyUrlQuote(
+    string: String,
+    safe: String = "/",
+): String {
+    val safeCodes = safe.map { it.code }.toSet()
+    val bytes = string.encodeToByteArray()
+    val sb = StringBuilder(bytes.size)
+    for (b in bytes) {
+        val code = b.toInt() and 0xFF
+        val ch = code.toChar()
+        if (isUnreserved(ch) || code in safeCodes) {
+            sb.append(ch)
+        } else {
+            sb.append('%')
+            sb.append(HEX_DIGITS[code ushr 4])
+            sb.append(HEX_DIGITS[code and 0x0F])
+        }
+    }
+    return sb.toString()
+}

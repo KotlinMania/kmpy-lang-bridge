@@ -7,9 +7,7 @@ import kotlin.coroutines.startCoroutine
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
-import kotlin.test.assertFalse
 import kotlin.test.assertNull
-import kotlin.test.assertTrue
 
 class PyWave3BridgePrimitivesTest {
     private fun <T> runSuspendImmediate(block: suspend () -> T): T {
@@ -97,15 +95,6 @@ class PyWave3BridgePrimitivesTest {
             "https://example.com/hub",
             PyUrl.urlunsplit(listOf("https", "example.com", "/hub", "", "")),
         )
-    }
-
-    @Test
-    fun pyHttpResponseIsSuccessReflects2xxStatusCodes() {
-        assertTrue(PyHttpResponse(statusCode = 200).isSuccess)
-        assertTrue(PyHttpResponse(statusCode = 299).isSuccess)
-        assertFalse(PyHttpResponse(statusCode = 199).isSuccess)
-        assertFalse(PyHttpResponse(statusCode = 302).isSuccess)
-        assertFalse(PyHttpResponse(statusCode = 404).isSuccess)
     }
 
     @Test
