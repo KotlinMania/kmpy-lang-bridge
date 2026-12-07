@@ -4,17 +4,17 @@ private const val UNSIGNED_BYTE_MASK_BA: Int = 0xFF
 private const val INITIAL_BUFFER_CAPACITY: Int = 16
 private const val COMPACT_HEAD_THRESHOLD: Int = 64
 
-private fun isAsciiWhitespace(b: Byte): Boolean {
+internal fun isAsciiWhitespace(b: Byte): Boolean {
     val code = b.toInt() and UNSIGNED_BYTE_MASK_BA
     return code == 0x20 || code == 0x09 || code == 0x0A || code == 0x0D || code == 0x0B || code == 0x0C
 }
 
-private fun asciiLowerByte(b: Byte): Byte {
+internal fun asciiLowerByte(b: Byte): Byte {
     val code = b.toInt() and UNSIGNED_BYTE_MASK_BA
     return if (code in 'A'.code..'Z'.code) (code + 32).toByte() else b
 }
 
-private fun asciiUpperByte(b: Byte): Byte {
+internal fun asciiUpperByte(b: Byte): Byte {
     val code = b.toInt() and UNSIGNED_BYTE_MASK_BA
     return if (code in 'a'.code..'z'.code) (code - 32).toByte() else b
 }

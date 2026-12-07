@@ -53,6 +53,29 @@ class PyRuntimeTest {
             }
         assertTrue(pyIsCallable(c2))
         assertEquals("obj:x:y", pyCall2(c2, "x", "y"))
+
+        val vararg =
+            object : PyVarargCallable {
+                override fun call(
+                    args: List<Any?>,
+                    kwargs: Map<String, Any?>,
+                ): Any? = "v:${args.joinToString(",")}:${kwargs.size}"
+            }
+        assertTrue(pyIsCallable(vararg))
+        assertEquals("v::0", pyCall0(vararg))
+        assertEquals("v:one:0", pyCall1(vararg, "one"))
+        assertEquals("v:a,b:0", pyCall2(vararg, "a", "b"))
+
+        assertEquals("k" to 1, pyUnpackPair("k" to 1))
+        assertEquals("k" to 2, pyUnpackPair(listOf("k", 2)))
+        assertFailsWith<IllegalArgumentException> { pyUnpackPair(listOf("onlyOne")) }
+        assertFailsWith<IllegalArgumentException> { pyUnpackPair("notPair") }
+
+        val set = linkedSetOf("alpha", "beta")
+        assertEquals("alpha", set.pyPop())
+        assertEquals(linkedSetOf("beta"), set)
+        assertEquals("beta", set.pyPop())
+        assertFailsWith<NoSuchElementException> { set.pyPop() }
     }
 
     @Test

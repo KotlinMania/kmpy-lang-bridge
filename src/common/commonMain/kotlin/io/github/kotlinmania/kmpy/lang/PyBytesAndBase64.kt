@@ -643,3 +643,54 @@ public fun ByteArray.pyStartsWithAny(
     prefixes: List<ByteArray>,
     start: Int = 0,
 ): Boolean = prefixes.any { pyStartsWith(it, start) }
+
+public fun pyBytesLower(data: ByteArray): ByteArray =
+    ByteArray(data.size) { idx -> asciiLowerByte(data[idx]) }
+
+public fun pyBytesUpper(data: ByteArray): ByteArray =
+    ByteArray(data.size) { idx -> asciiUpperByte(data[idx]) }
+
+public fun pyBytesTitle(data: ByteArray): ByteArray {
+    var previousWasCased = false
+    return ByteArray(data.size) { idx ->
+        val raw = data[idx]
+        val code = raw.toInt() and 0xFF
+        val isAsciiLetter = code in 'A'.code..'Z'.code || code in 'a'.code..'z'.code
+        if (isAsciiLetter) {
+            val out = if (previousWasCased) asciiLowerByte(raw) else asciiUpperByte(raw)
+            previousWasCased = true
+            out
+        } else {
+            previousWasCased = false
+            raw
+        }
+    }
+}
+
+public fun pyBytesStrip(
+    data: ByteArray,
+    chars: ByteArray? = null,
+): ByteArray {
+    var start = 0
+    var end = data.size
+    if (chars == null) {
+        while (start < end && isAsciiWhitespace(data[start])) start++
+        while (end > start && isAsciiWhitespace(data[end - 1])) end--
+    } else {
+        while (start < end && data[start] in chars) start++
+        while (end > start && data[end - 1] in chars) end--
+    }
+    return data.copyOfRange(start, end)
+}
+
+public fun pyBytesCompare(
+    a: ByteArray,
+    b: ByteArray,
+): Int {
+    val minSize = minOf(a.size, b.size)
+    for (idx in 0 until minSize) {
+        val cmp = (a[idx].toInt() and 0xFF) - (b[idx].toInt() and 0xFF)
+        if (cmp != 0) return cmp
+    }
+    return a.size - b.size
+}

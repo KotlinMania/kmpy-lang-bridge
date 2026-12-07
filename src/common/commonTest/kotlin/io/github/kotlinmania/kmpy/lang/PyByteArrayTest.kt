@@ -79,5 +79,13 @@ class PyByteArrayTest {
         val gd = full.groupdict()
         assertContentEquals("GET".encodeToByteArray(), gd["method"])
         assertNull(gd["reason"])
+
+        assertContentEquals("content-length".encodeToByteArray(), pyBytesLower("Content-Length".encodeToByteArray()))
+        assertContentEquals("CONTENT-LENGTH".encodeToByteArray(), pyBytesUpper("Content-Length".encodeToByteArray()))
+        assertContentEquals("Content-Length".encodeToByteArray(), pyBytesTitle("content-length".encodeToByteArray()))
+        assertContentEquals("abc".encodeToByteArray(), pyBytesStrip(" \t\r\nabc \n".encodeToByteArray()))
+        assertContentEquals("b".encodeToByteArray(), pyBytesStrip("xybzy".encodeToByteArray(), "xyz".encodeToByteArray()))
+        assertTrue(pyBytesCompare("1.0".encodeToByteArray(), "1.1".encodeToByteArray()) < 0)
+        assertTrue(pyBytesCompare(byteArrayOf(0xFF.toByte()), byteArrayOf(0x01)) > 0)
     }
 }

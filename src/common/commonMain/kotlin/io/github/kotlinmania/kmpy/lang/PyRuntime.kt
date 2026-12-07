@@ -205,3 +205,23 @@ public fun pyAsList(
             ?: throw IllegalArgumentException("Expected list for '$name', got ${raw?.let { it::class.simpleName } ?: "null"}")
     return list.toList()
 }
+
+public fun pyUnpackPair(raw: Any?): Pair<Any?, Any?> =
+    when (raw) {
+        is Pair<*, *> -> raw
+        is List<*> -> {
+            require(raw.size == 2) { "Expected 2 values to unpack, got ${raw.size}" }
+            raw[0] to raw[1]
+        }
+        else -> throw IllegalArgumentException("Cannot unpack non-pair/sequence: $raw")
+    }
+
+public fun <T> MutableSet<T>.pyPop(): T {
+    val iter = iterator()
+    if (!iter.hasNext()) {
+        throw NoSuchElementException("pop from an empty set")
+    }
+    val item = iter.next()
+    iter.remove()
+    return item
+}

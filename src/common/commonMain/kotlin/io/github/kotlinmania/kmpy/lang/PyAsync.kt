@@ -95,10 +95,12 @@ public fun pyIsCallable(value: Any?): Boolean =
         value is PyCallable2 ||
         value is PyVarargCallable
 
-public fun pyCall0(value: Any?): Any? {
-    val fn = value as? Function0<*> ?: throw IllegalArgumentException("Object is not callable: $value")
-    return fn()
-}
+public fun pyCall0(value: Any?): Any? =
+    when (value) {
+        is Function0<*> -> value()
+        is PyVarargCallable -> value.call(emptyList(), emptyMap())
+        else -> throw IllegalArgumentException("Object is not callable: $value")
+    }
 
 @Suppress("UNCHECKED_CAST")
 public fun pyCall1(
@@ -108,6 +110,7 @@ public fun pyCall1(
     when (value) {
         is PyCallable1 -> value.invoke(arg)
         is Function1<*, *> -> (value as (Any?) -> Any?).invoke(arg)
+        is PyVarargCallable -> value.call(listOf(arg), emptyMap())
         else -> throw IllegalArgumentException("Object is not 1-arg callable: $value")
     }
 
