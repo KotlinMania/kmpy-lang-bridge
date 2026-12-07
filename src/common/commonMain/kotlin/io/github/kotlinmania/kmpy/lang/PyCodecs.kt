@@ -21,7 +21,7 @@ public open class PyCodec {
         errors: String = "strict",
     ): Pair<ByteArray, Int> {
         val bytes = pyStrEncode(data, encoding = "utf-8", errors = errors)
-        return Pair(bytes, data.length)
+        return Pair(bytes, pyStrLen(data))
     }
 
     public open fun decode(
@@ -44,7 +44,7 @@ public open class PyBufferedIncrementalEncoder(
         final: Boolean,
     ): Pair<ByteArray, Int> {
         val encoded = pyStrEncode(data, encoding = "utf-8", errors = errors)
-        return Pair(encoded, data.length)
+        return Pair(encoded, pyStrLen(data))
     }
 
     public open fun encode(
@@ -53,7 +53,8 @@ public open class PyBufferedIncrementalEncoder(
     ): ByteArray {
         val data = buffer + input
         val (result, consumed) = bufferEncode(data, errors, final)
-        buffer = if (consumed >= data.length) "" else data.substring(consumed)
+        val totalLen = pyStrLen(data)
+        buffer = if (consumed >= totalLen) "" else pyStrSlice(data, start = consumed)
         return result
     }
 

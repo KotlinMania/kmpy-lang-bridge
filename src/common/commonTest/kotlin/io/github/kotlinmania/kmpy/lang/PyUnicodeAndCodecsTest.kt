@@ -5,6 +5,7 @@ import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
+import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
@@ -182,5 +183,55 @@ class PyUnicodeAndCodecsTest {
         assertEquals(2, pyLen(listOf("x", "y")))
         assertEquals(1, pyLen(mapOf("k" to 1)))
         assertFailsWith<IllegalArgumentException> { pyLen(42) }
+    }
+
+    @Test
+    fun testRegexCharClassBracketsAnchorsAndIncrementalEncoderCodePoints() {
+        val std3 = PyRegex.compile("[\u0000-,/:-@A-Z\\[-`{-\u007F]")
+        // Note: Python literal uses unescaped '[' inside character class
+        val std3Unescaped = PyRegex.compile("[\u0000-,/:-@A-Z[-`{-\u007F]")
+        for (pattern in listOf(std3, std3Unescaped)) {
+            assertNotNull(pattern.search("["))
+            assertNotNull(pattern.search("\\"))
+            assertNotNull(pattern.search("^"))
+            assertNotNull(pattern.search("_"))
+            assertNotNull(pattern.search("`"))
+            assertNotNull(pattern.search("!"))
+            assertNotNull(pattern.search("A"))
+            assertNull(pattern.search("a0-."))
+        }
+
+        val ldh = PyRegex.compile("(?!..--)[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\\Z")
+        assertNotNull(ldh.match("example"))
+        assertNull(ldh.match("example\n"))
+        assertNull(ldh.match("ab--cd"))
+
+        val astralMatch = assertNotNull(std3Unescaped.search("\uD804\uDD80!"))
+        assertEquals(1, astralMatch.start(0))
+        assertEquals(2, astralMatch.end(0))
+        assertEquals(listOf(1, 2), astralMatch.span(0))
+
+        val encoder =
+            object : PyBufferedIncrementalEncoder("strict") {
+                override fun bufferEncode(
+                    data: String,
+                    errors: String,
+                    final: Boolean,
+                ): Pair<ByteArray, Int> {
+                    if (final || data.contains(".")) {
+                        val cut = if (final) pyStrLen(data) else pyStrCodePoints(data).indexOf(".") + 1
+                        val prefix = pyStrSlice(data, end = cut)
+                        return Pair(prefix.encodeToByteArray(), cut)
+                    }
+                    return Pair(ByteArray(0), 0)
+                }
+            }
+        val first = encoder.encode("\uD804\uDD80")
+        assertEquals(0, first.size)
+        val second = encoder.encode(".org")
+        assertEquals("\uD804\uDD80.", second.decodeToString())
+        assertEquals("org", encoder.buffer)
+        val third = encoder.encode("", final = true)
+        assertEquals("org", third.decodeToString())
     }
 }

@@ -23,7 +23,11 @@ public class PyRegexMatch internal constructor(
 
     public fun span(index: Int = 0): List<Int> {
         val range = groupRange(index)
-        return if (range.isEmpty()) listOf(-1, -1) else listOf(range.first, range.last + 1)
+        return if (range.isEmpty()) {
+            listOf(-1, -1)
+        } else {
+            listOf(utf16OffsetToCodePoint(range.first), utf16OffsetToCodePoint(range.last + 1))
+        }
     }
 
     public fun span(name: String): List<Int> {
@@ -37,9 +41,28 @@ public class PyRegexMatch internal constructor(
     public fun groupdict(): Map<String, String?> =
         namedGroups.mapValues { (_, idx) -> result.groups[idx]?.value }
 
-    public fun start(index: Int = 0): Int = groupRange(index).first
+    public fun start(index: Int = 0): Int {
+        val range = groupRange(index)
+        return if (range.isEmpty()) -1 else utf16OffsetToCodePoint(range.first)
+    }
 
-    public fun end(index: Int = 0): Int = groupRange(index).last + 1
+    public fun end(index: Int = 0): Int {
+        val range = groupRange(index)
+        return if (range.isEmpty()) -1 else utf16OffsetToCodePoint(range.last + 1)
+    }
+
+    private fun utf16OffsetToCodePoint(offset: Int): Int {
+        if (offset <= 0) return offset
+        var cp = 0
+        var i = 0
+        val limit = offset.coerceAtMost(source.length)
+        while (i < limit) {
+            val ch = source[i]
+            i += if (ch.isHighSurrogate() && i + 1 < limit && source[i + 1].isLowSurrogate()) 2 else 1
+            cp++
+        }
+        return cp
+    }
 
     private fun groupRange(index: Int): IntRange {
         if (index == 0) return result.range
@@ -486,6 +509,55 @@ public class PyPattern(
             return out.toString()
         }
 
+        private fun normalizePythonCharClassAndAnchors(pattern: String): String {
+            val out = StringBuilder(pattern.length + 8)
+            var idx = 0
+            var inCharClass = false
+            var charClassAtStart = false
+            while (idx < pattern.length) {
+                val ch = pattern[idx]
+                if (ch == '\\' && idx + 1 < pattern.length) {
+                    val next = pattern[idx + 1]
+                    if (!inCharClass && next == 'A') {
+                        out.append('^')
+                        idx += 2
+                        continue
+                    }
+                    if (!inCharClass && next == 'Z') {
+                        out.append("(?![\\s\\S])")
+                        idx += 2
+                        continue
+                    }
+                    out.append(ch).append(next)
+                    charClassAtStart = false
+                    idx += 2
+                    continue
+                }
+                if (inCharClass) {
+                    if (ch == '[') {
+                        out.append("\\[")
+                        charClassAtStart = false
+                    } else {
+                        out.append(ch)
+                        if (ch == ']' && !charClassAtStart) {
+                            inCharClass = false
+                        } else {
+                            charClassAtStart = charClassAtStart && ch == '^'
+                        }
+                    }
+                    idx++
+                    continue
+                }
+                if (ch == '[') {
+                    inCharClass = true
+                    charClassAtStart = true
+                }
+                out.append(ch)
+                idx++
+            }
+            return out.toString()
+        }
+
         private fun buildKotlinRegex(
             pattern: String,
             flags: Int,
@@ -495,7 +567,8 @@ public class PyPattern(
             if ((flags and PyRegex.MULTILINE) != 0) opts += RegexOption.MULTILINE
             val deverbosed = if ((flags and PyRegex.VERBOSE) != 0) stripVerboseWhitespaceAndComments(pattern) else pattern
             val normalized = quantifyNegatedCharClassAlternation(stripQuoteIdentityEscapes(deverbosed))
-            val dotExpanded = if ((flags and PyRegex.DOTALL) != 0) expandDotAll(normalized) else normalized
+            val charClassNormalized = normalizePythonCharClassAndAnchors(normalized)
+            val dotExpanded = if ((flags and PyRegex.DOTALL) != 0) expandDotAll(charClassNormalized) else charClassNormalized
             val (kotlinPattern, names) = extractNamedGroups(dotExpanded)
             return Regex(kotlinPattern, opts) to names
         }
