@@ -78,6 +78,13 @@ class PyRuntimeTest {
         assertEquals(45, pyToInt(PyByteArray("45".encodeToByteArray())))
         assertFailsWith<IllegalArgumentException> { pyToInt("abc".encodeToByteArray()) }
 
+        assertEquals("b'foo bar'", pyRepr("foo bar".encodeToByteArray()))
+        assertEquals("b'bar\\rbaz'", pyRepr("bar\rbaz".encodeToByteArray()))
+        assertEquals("b'\\x00\\xff'", pyRepr(byteArrayOf(0x00, 0xFF.toByte())))
+        assertEquals("b\"it's\"", pyRepr("it's".encodeToByteArray()))
+        assertEquals("b'a\"\\'b'", pyRepr("a\"'b".encodeToByteArray()))
+        assertEquals("bytearray(b'hi')", pyRepr(PyByteArray("hi".encodeToByteArray())))
+
         assertEquals("k" to 1, pyUnpackPair("k" to 1))
         assertEquals("k" to 2, pyUnpackPair(listOf("k", 2)))
         assertFailsWith<IllegalArgumentException> { pyUnpackPair(listOf("onlyOne")) }

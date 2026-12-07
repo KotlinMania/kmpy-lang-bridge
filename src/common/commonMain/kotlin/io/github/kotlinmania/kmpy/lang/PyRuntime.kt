@@ -101,8 +101,41 @@ public fun pyRepr(value: Any?): String =
                 }
                 append('\'')
             }
+        is ByteArray -> pyBytesRepr(value)
+        is PyByteArray -> "bytearray(${pyBytesRepr(value.toByteArray())})"
         else -> value.toString()
     }
+
+private fun pyBytesRepr(bytes: ByteArray): String {
+    val hasSingle = '\''.code.toByte() in bytes
+    val hasDouble = '"'.code.toByte() in bytes
+    val quote = if (hasSingle && !hasDouble) '"' else '\''
+    val hexDigits = "0123456789abcdef"
+    return buildString {
+        append('b')
+        append(quote)
+        for (raw in bytes) {
+            val b = raw.toInt() and 0xFF
+            when {
+                b == '\t'.code -> append("\\t")
+                b == '\n'.code -> append("\\n")
+                b == '\r'.code -> append("\\r")
+                b == '\\'.code -> append("\\\\")
+                b == quote.code -> {
+                    append('\\')
+                    append(quote)
+                }
+                b in 0x20..0x7E -> append(b.toChar())
+                else -> {
+                    append("\\x")
+                    append(hexDigits[b ushr 4])
+                    append(hexDigits[b and 0x0F])
+                }
+            }
+        }
+        append(quote)
+    }
+}
 
 public fun <K, V> MutableMap<K, V>.pyPopItem(last: Boolean = true): Pair<K, V> {
     if (isEmpty()) {
