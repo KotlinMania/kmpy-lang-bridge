@@ -56,6 +56,13 @@ public fun pyGetAttr(
     defaultValue: Any? = null,
 ): Any? =
     when (obj) {
+        is PyBoundCallable ->
+            when (name) {
+                "__self__" -> obj.pySelf
+                "__qualname__" -> obj.pyQualName
+                "__name__" -> obj.pyName
+                else -> defaultValue
+            }
         is PyNamedObject ->
             when (name) {
                 "__qualname__" -> obj.pyQualName

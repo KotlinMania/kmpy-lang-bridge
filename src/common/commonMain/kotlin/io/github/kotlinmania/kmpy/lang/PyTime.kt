@@ -91,13 +91,23 @@ public object PyCalendar {
 
 public class PyTimezone(
     public val utcOffsetSeconds: Long = 0L,
+    public val name: String? = null,
 ) {
-    override fun equals(other: Any?): Boolean = other is PyTimezone && utcOffsetSeconds == other.utcOffsetSeconds
+    public constructor(
+        offset: PyTimedelta,
+        name: String? = null,
+    ) : this(offset.totalSeconds().toLong(), name)
+
+    public fun tzname(): String? = name
+
+    // Python's datetime.timezone compares only UTC offset, ignoring tzname.
+    override fun equals(other: Any?): Boolean =
+        other is PyTimezone && utcOffsetSeconds == other.utcOffsetSeconds
 
     override fun hashCode(): Int = utcOffsetSeconds.hashCode()
 
     public companion object {
-        public val UTC: PyTimezone = PyTimezone(0L)
+        public val UTC: PyTimezone = PyTimezone(0L, "UTC")
     }
 }
 
@@ -135,7 +145,7 @@ public class PyTimedelta(
 public class PyDatetime(
     public val epochSeconds: Double,
     public val tz: PyTimezone? = null,
-) {
+) : Comparable<PyDatetime> {
     public val tzinfo: PyTimezone?
         get() = tz
 
@@ -157,6 +167,10 @@ public class PyDatetime(
     )
 
     public fun timestamp(): Double = epochSeconds
+
+    public fun tzname(): String? = tz?.tzname()
+
+    public override fun compareTo(other: PyDatetime): Int = epochSeconds.compareTo(other.epochSeconds)
 
     public fun utctimetuple(): Long = epochSeconds.toLong()
 
