@@ -495,6 +495,53 @@ public class PyBytesMap<V> {
     }
 }
 
+public class PyBytesSet(
+    initial: List<ByteArray> = emptyList(),
+) : Iterable<ByteArray> {
+    public constructor(initial: PyBytesSet) : this(initial.toList())
+
+    private val backing: LinkedHashSet<PyByteKey> = LinkedHashSet()
+
+    init {
+        for (item in initial) {
+            backing.add(PyByteKey(item.copyOf()))
+        }
+    }
+
+    public val size: Int
+        get() = backing.size
+
+    public fun isEmpty(): Boolean = backing.isEmpty()
+
+    public fun isNotEmpty(): Boolean = backing.isNotEmpty()
+
+    public operator fun contains(element: ByteArray): Boolean = backing.contains(PyByteKey(element))
+
+    public fun add(element: ByteArray): Boolean = backing.add(PyByteKey(element.copyOf()))
+
+    public fun remove(element: ByteArray): Boolean = backing.remove(PyByteKey(element))
+
+    public fun pop(): ByteArray {
+        val iter = backing.iterator()
+        if (!iter.hasNext()) {
+            throw NoSuchElementException("pop from an empty set")
+        }
+        val key = iter.next()
+        iter.remove()
+        return key.bytes
+    }
+
+    public fun clear() {
+        backing.clear()
+    }
+
+    override fun iterator(): Iterator<ByteArray> = backing.asSequence().map { it.bytes }.iterator()
+
+    override fun equals(other: Any?): Boolean = other is PyBytesSet && backing == other.backing
+
+    override fun hashCode(): Int = backing.hashCode()
+}
+
 public class PyBytesMatch internal constructor(
     private val source: ByteArray,
     private val text: String,
@@ -694,3 +741,60 @@ public fun pyBytesCompare(
     }
     return a.size - b.size
 }
+
+public fun pyBytesSorted(items: List<ByteArray>): List<ByteArray> = items.sortedWith(::pyBytesCompare)
+
+public fun pyBytesSorted(items: PyBytesSet): List<ByteArray> = items.sortedWith(::pyBytesCompare)
+
+public fun pyBytesFormat(
+    template: ByteArray,
+    args: Any?,
+): ByteArray {
+    val argList: List<Any?> = if (args is List<*>) args else listOf(args)
+    val out = ArrayList<Byte>(template.size)
+    var argIdx = 0
+    var idx = 0
+    while (idx < template.size) {
+        val b = template[idx]
+        if (b == '%'.code.toByte() && idx + 1 < template.size) {
+            val spec = (template[idx + 1].toInt() and 0xFF).toChar()
+            if (spec == '%') {
+                out.add('%'.code.toByte())
+            } else {
+                require(argIdx < argList.size) { "not enough arguments for format bytes" }
+                val formatted = formatSingleBytesArg(spec, argList[argIdx++])
+                for (fb in formatted) {
+                    out.add(fb)
+                }
+            }
+            idx += 2
+        } else {
+            out.add(b)
+            idx++
+        }
+    }
+    require(argIdx == argList.size) { "not all arguments converted during bytes formatting" }
+    return out.toByteArray()
+}
+
+private fun formatSingleBytesArg(
+    spec: Char,
+    arg: Any?,
+): ByteArray =
+    when (spec) {
+        's', 'b' ->
+            when (arg) {
+                is ByteArray -> arg
+                is PyByteArray -> arg.toByteArray()
+                else -> arg.toString().encodeToByteArray()
+            }
+        'd', 'i', 'u' -> (arg as Number).toLong().toString().encodeToByteArray()
+        'x' -> (arg as Number).toLong().toString(16).encodeToByteArray()
+        'X' ->
+            (arg as Number)
+                .toLong()
+                .toString(16)
+                .uppercase()
+                .encodeToByteArray()
+        else -> throw IllegalArgumentException("Unsupported bytes format specifier: %$spec")
+    }

@@ -87,5 +87,19 @@ class PyByteArrayTest {
         assertContentEquals("b".encodeToByteArray(), pyBytesStrip("xybzy".encodeToByteArray(), "xyz".encodeToByteArray()))
         assertTrue(pyBytesCompare("1.0".encodeToByteArray(), "1.1".encodeToByteArray()) < 0)
         assertTrue(pyBytesCompare(byteArrayOf(0xFF.toByte()), byteArrayOf(0x01)) > 0)
+
+        assertContentEquals(
+            "Host: example.com\r\n".encodeToByteArray(),
+            pyBytesFormat("%s: %s\r\n".encodeToByteArray(), listOf("Host".encodeToByteArray(), "example.com".encodeToByteArray())),
+        )
+        assertContentEquals("ff\r\n".encodeToByteArray(), pyBytesFormat("%x\r\n".encodeToByteArray(), 255))
+
+        val bset = PyBytesSet(listOf("b".encodeToByteArray(), "a".encodeToByteArray(), "b".encodeToByteArray()))
+        assertEquals(2, bset.size)
+        assertTrue("a".encodeToByteArray() in bset)
+        assertTrue(bset.remove("a".encodeToByteArray()))
+        assertEquals(listOf("b".encodeToByteArray()).map { it.decodeToString() }, pyBytesSorted(bset).map { it.decodeToString() })
+        assertContentEquals("b".encodeToByteArray(), bset.pop())
+        assertTrue(bset.isEmpty())
     }
 }

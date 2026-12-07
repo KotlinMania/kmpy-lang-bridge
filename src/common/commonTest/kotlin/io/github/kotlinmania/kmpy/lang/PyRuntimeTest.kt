@@ -65,6 +65,11 @@ class PyRuntimeTest {
         assertEquals("v::0", pyCall0(vararg))
         assertEquals("v:one:0", pyCall1(vararg, "one"))
         assertEquals("v:a,b:0", pyCall2(vararg, "a", "b"))
+        assertNull(pyAsVarargCallable(null))
+        val fn1Callable = pyAsVarargCallable({ x: Any? -> "f1:$x" })
+        assertEquals("f1:hi", fn1Callable?.call(listOf("hi")))
+        val fn2Callable = pyAsVarargCallable({ a: Any?, b: Any? -> "f2:$a:$b" })
+        assertEquals("f2:x:y", fn2Callable?.call(listOf("x", "y")))
 
         assertEquals("k" to 1, pyUnpackPair("k" to 1))
         assertEquals("k" to 2, pyUnpackPair(listOf("k", 2)))
