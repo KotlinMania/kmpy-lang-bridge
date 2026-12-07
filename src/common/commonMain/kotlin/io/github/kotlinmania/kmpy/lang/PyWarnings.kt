@@ -90,6 +90,22 @@ public fun pyIsType(obj: Any?): Boolean = obj is PyTypeObject
 public fun pyIsCoroutineFunction(obj: Any?): Boolean = obj is PyAsyncVarargCallable
 
 @Suppress("UNCHECKED_CAST")
+private fun invokeFunctionVararg(
+    fn: Function<*>,
+    args: List<Any?>,
+): Any? {
+    val result =
+        when {
+            args.isEmpty() && fn is Function0<*> -> fn.invoke()
+            args.size == 1 && fn is Function1<*, *> -> (fn as (Any?) -> Any?).invoke(args[0])
+            args.size == 2 && fn is Function2<*, *, *> -> (fn as (Any?, Any?) -> Any?).invoke(args[0], args[1])
+            args.size == 3 && fn is Function3<*, *, *, *> ->
+                (fn as (Any?, Any?, Any?) -> Any?).invoke(args[0], args[1], args[2])
+            else -> throw IllegalArgumentException("Expected ${args.size}-arg callable for $fn")
+        }
+    return if (result === Unit) null else result
+}
+
 public fun pyCallVararg(
     obj: Any?,
     args: List<Any?> = emptyList(),
@@ -97,19 +113,10 @@ public fun pyCallVararg(
 ): Any? =
     when (obj) {
         is PyVarargCallable -> obj.call(args, kwargs)
-        is Function<*> ->
-            when {
-                args.isEmpty() && obj is Function0<*> -> obj.invoke()
-                args.size == 1 && obj is Function1<*, *> -> (obj as (Any?) -> Any?).invoke(args[0])
-                args.size == 2 && obj is Function2<*, *, *> -> (obj as (Any?, Any?) -> Any?).invoke(args[0], args[1])
-                args.size == 3 && obj is Function3<*, *, *, *> ->
-                    (obj as (Any?, Any?, Any?) -> Any?).invoke(args[0], args[1], args[2])
-                else -> throw IllegalArgumentException("Expected ${args.size}-arg callable for $obj")
-            }
+        is Function<*> -> invokeFunctionVararg(obj, args)
         else -> throw IllegalArgumentException("Object is not callable: $obj")
     }
 
-@Suppress("UNCHECKED_CAST")
 public fun pyAsVarargCallable(obj: Any?): PyVarargCallable? =
     when (obj) {
         null -> null
@@ -119,15 +126,7 @@ public fun pyAsVarargCallable(obj: Any?): PyVarargCallable? =
                 override fun call(
                     args: List<Any?>,
                     kwargs: Map<String, Any?>,
-                ): Any? =
-                    when {
-                        args.isEmpty() && obj is Function0<*> -> obj.invoke()
-                        args.size == 1 && obj is Function1<*, *> -> (obj as (Any?) -> Any?).invoke(args[0])
-                        args.size == 2 && obj is Function2<*, *, *> -> (obj as (Any?, Any?) -> Any?).invoke(args[0], args[1])
-                        args.size == 3 && obj is Function3<*, *, *, *> ->
-                            (obj as (Any?, Any?, Any?) -> Any?).invoke(args[0], args[1], args[2])
-                        else -> throw IllegalArgumentException("Expected ${args.size}-arg callable for $obj")
-                    }
+                ): Any? = invokeFunctionVararg(obj, args)
             }
         else -> throw IllegalArgumentException("Object is not convertible to PyVarargCallable: $obj")
     }

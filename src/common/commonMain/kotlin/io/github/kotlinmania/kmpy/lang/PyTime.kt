@@ -520,5 +520,13 @@ public fun pyToInt(value: Any?): Int =
         }
         is Boolean -> if (value) 1 else 0
         is String -> value.trim().toIntOrNull() ?: throw IllegalArgumentException("Invalid literal for int(): '$value'")
+        is ByteArray -> {
+            val text = value.decodeToString()
+            text.trim().toIntOrNull() ?: throw IllegalArgumentException("Invalid literal for int(): '$text'")
+        }
+        is PyByteArray -> {
+            val text = value.toByteArray().decodeToString()
+            text.trim().toIntOrNull() ?: throw IllegalArgumentException("Invalid literal for int(): '$text'")
+        }
         else -> throw IllegalArgumentException("int() argument must be a string or a real number, not $value")
     }

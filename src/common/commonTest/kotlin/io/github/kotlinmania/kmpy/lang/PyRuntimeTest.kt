@@ -70,6 +70,13 @@ class PyRuntimeTest {
         assertEquals("f1:hi", fn1Callable?.call(listOf("hi")))
         val fn2Callable = pyAsVarargCallable({ a: Any?, b: Any? -> "f2:$a:$b" })
         assertEquals("f2:x:y", fn2Callable?.call(listOf("x", "y")))
+        val unitFn = { _: Any? -> Unit }
+        assertNull(pyCallVararg(unitFn, listOf("ignored")))
+        assertNull(pyAsVarargCallable(unitFn)?.call(listOf("ignored")))
+
+        assertEquals(123, pyToInt(" 123 ".encodeToByteArray()))
+        assertEquals(45, pyToInt(PyByteArray("45".encodeToByteArray())))
+        assertFailsWith<IllegalArgumentException> { pyToInt("abc".encodeToByteArray()) }
 
         assertEquals("k" to 1, pyUnpackPair("k" to 1))
         assertEquals("k" to 2, pyUnpackPair(listOf("k", 2)))
