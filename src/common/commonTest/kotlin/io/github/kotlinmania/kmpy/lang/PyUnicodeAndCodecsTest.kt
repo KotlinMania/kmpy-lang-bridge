@@ -125,4 +125,20 @@ class PyUnicodeAndCodecsTest {
         // Supplementary codepoint: U+1D15E MUSICAL SYMBOL HALF NOTE -> U+1D157 U+1D165
         assertEquals("\uD834\uDD57\uD834\uDD65", PyUnicodeData.normalize("NFD", "\uD834\uDD5E"))
     }
+
+    @Test
+    fun testRegexSplitAndArgparseError() {
+        val dots = PyRegex.compile("[\u002e\u3002\uff0e\uff61]")
+        assertEquals(listOf("example", "com"), dots.split("example.com"))
+        assertEquals(listOf("example", "com", ""), dots.split("example\u3002com."))
+        assertEquals(listOf(""), dots.split(""))
+        assertEquals(listOf("a", "b.c"), dots.split("a.b.c", maxsplit = 1))
+        assertEquals(listOf("a", ",", "b"), PyRegex.split("(,)", "a,b"))
+        assertEquals(listOf("a", "b"), PyRegex.split(dots, "a\uff0eb"))
+
+        val parser = PyArgumentParser(prog = "idna")
+        val err = assertFailsWith<PyArgparseExit> { parser.error("missing domain") }
+        assertEquals(2, err.code)
+        assertTrue(err.message?.contains("error:") == true)
+    }
 }

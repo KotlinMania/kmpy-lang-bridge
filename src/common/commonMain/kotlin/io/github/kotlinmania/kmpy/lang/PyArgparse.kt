@@ -120,6 +120,13 @@ public class PyArgumentParser(
         return PyArgumentGroup(parser = this, groupId = id)
     }
 
+    public fun error(message: String): Nothing {
+        val prefix = prog?.let { "$it: " }.orEmpty()
+        val full = "${prefix}error: $message"
+        PySys.stderr.write("$full\n")
+        throw PyArgparseExit(full, code = 2)
+    }
+
     internal fun registerArgument(
         names: List<String>,
         dest: String?,

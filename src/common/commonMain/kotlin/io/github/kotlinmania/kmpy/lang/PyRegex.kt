@@ -138,6 +138,27 @@ public class PyPattern(
         }
     }
 
+    public fun split(
+        text: String,
+        maxsplit: Int = 0,
+    ): List<String> {
+        if (maxsplit < 0) return listOf(text)
+        val out = ArrayList<String>()
+        var lastIndex = 0
+        var splits = 0
+        for (match in regex.findAll(text)) {
+            if (maxsplit > 0 && splits >= maxsplit) break
+            out.add(text.substring(lastIndex, match.range.first))
+            for (g in 1 until match.groupValues.size) {
+                out.add(match.groups[g]?.value.orEmpty())
+            }
+            lastIndex = match.range.last + 1
+            splits++
+        }
+        out.add(text.substring(lastIndex))
+        return out
+    }
+
     private companion object {
         private fun findClosingBracket(
             pattern: String,
@@ -575,4 +596,17 @@ public object PyRegex {
         text: String,
         count: Int = 0,
     ): String = pattern.sub(repl, text, count)
+
+    public fun split(
+        pattern: String,
+        text: String,
+        maxsplit: Int = 0,
+        flags: Int = 0,
+    ): List<String> = PyPattern(pattern, flags).split(text, maxsplit)
+
+    public fun split(
+        pattern: PyPattern,
+        text: String,
+        maxsplit: Int = 0,
+    ): List<String> = pattern.split(text, maxsplit)
 }
