@@ -34,6 +34,9 @@ public class PyRegexMatch internal constructor(
     public fun groups(default: String? = null): List<String?> =
         (1 until result.groupValues.size).map { idx -> result.groups[idx]?.value ?: default }
 
+    public fun groupdict(): Map<String, String?> =
+        namedGroups.mapValues { (_, idx) -> result.groups[idx]?.value }
+
     public fun start(index: Int = 0): Int = groupRange(index).first
 
     public fun end(index: Int = 0): Int = groupRange(index).last + 1
@@ -61,8 +64,8 @@ public class PyPattern(
     public val flags: Int = 0,
 ) {
     private val compiled: Pair<Regex, Map<String, Int>> = buildKotlinRegex(pattern, flags)
-    private val regex: Regex = compiled.first
-    private val namedGroups: Map<String, Int> = compiled.second
+    internal val regex: Regex = compiled.first
+    internal val namedGroups: Map<String, Int> = compiled.second
 
     public fun match(
         text: String,
@@ -73,6 +76,9 @@ public class PyPattern(
         } else {
             regex.matchAt(text, pos)?.let { PyRegexMatch(text, it, namedGroups) }
         }
+
+    public fun fullmatch(text: String): PyRegexMatch? =
+        regex.matchEntire(text)?.let { PyRegexMatch(text, it, namedGroups) }
 
     public fun search(
         text: String,

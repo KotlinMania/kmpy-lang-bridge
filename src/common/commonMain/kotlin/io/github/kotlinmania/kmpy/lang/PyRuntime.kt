@@ -161,6 +161,7 @@ public fun pyTruth(value: Any?): Boolean =
         is Float -> value != 0.0f
         is String -> value.isNotEmpty()
         is ByteArray -> value.isNotEmpty()
+        is PyByteArray -> value.isNotEmpty()
         is Collection<*> -> value.isNotEmpty()
         is Map<*, *> -> value.isNotEmpty()
         else -> true
@@ -172,6 +173,7 @@ public fun pyAsIterable(value: Any?): Iterable<Any?> =
     when (value) {
         is Iterable<*> -> value
         is ByteArray -> value.map { it.toInt() and UNSIGNED_BYTE_MASK }
+        is PyByteArray -> value.toByteArray().map { it.toInt() and UNSIGNED_BYTE_MASK }
         is String -> value.map { it.toString() }
         is Map<*, *> -> value.keys
         else -> throw IllegalArgumentException("Object is not iterable: $value")

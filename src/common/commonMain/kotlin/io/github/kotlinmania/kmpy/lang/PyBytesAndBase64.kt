@@ -499,6 +499,7 @@ public class PyBytesMatch internal constructor(
     private val source: ByteArray,
     private val text: String,
     private val match: MatchResult,
+    private val namedGroups: Map<String, Int> = emptyMap(),
 ) {
     private fun groupRange(index: Int): IntRange {
         if (index == 0) return match.range
@@ -526,25 +527,93 @@ public class PyBytesMatch internal constructor(
         return ByteArray(g.value.length) { i -> g.value[i].code.toByte() }
     }
 
+    public fun group(name: String): ByteArray {
+        val idx = namedGroups[name] ?: throw IndexOutOfBoundsException("no such group: $name")
+        return group(idx)
+    }
+
+    public fun groupdict(): Map<String, ByteArray?> {
+        val out = LinkedHashMap<String, ByteArray?>(namedGroups.size)
+        for ((name, idx) in namedGroups) {
+            val g = match.groups[idx]
+            out[name] =
+                if (g == null) {
+                    null
+                } else {
+                    val range = groupRange(idx)
+                    source.copyOfRange(range.first, range.last + 1)
+                }
+        }
+        return out
+    }
+
     public fun start(index: Int = 0): Int = groupRange(index).first
 
     public fun end(index: Int = 0): Int = groupRange(index).last + 1
+
+    public fun span(index: Int = 0): List<Int> {
+        val range = groupRange(index)
+        return listOf(range.first, range.last + 1)
+    }
 }
 
 public class PyBytesRegex(
     pattern: ByteArray,
+    flags: Int = 0,
 ) {
-    private val regex: Regex = Regex(buildLatin1String(pattern, 0, pattern.size))
+    private val compiled: PyPattern = PyPattern(buildLatin1String(pattern, 0, pattern.size), flags)
+    private val regex: Regex
+        get() = compiled.regex
+    private val namedGroups: Map<String, Int>
+        get() = compiled.namedGroups
 
     public fun findIter(input: ByteArray): List<PyBytesMatch> {
         val text = buildLatin1String(input, 0, input.size)
-        return regex.findAll(text).map { PyBytesMatch(input, text, it) }.toList()
+        return regex.findAll(text).map { PyBytesMatch(input, text, it, namedGroups) }.toList()
     }
 
-    public fun search(input: ByteArray): PyBytesMatch? {
-        val text = buildLatin1String(input, 0, input.size)
-        return regex.find(text)?.let { PyBytesMatch(input, text, it) }
+    public fun findIter(input: PyByteArray): List<PyBytesMatch> = findIter(input.toByteArray())
+
+    public fun search(
+        input: ByteArray,
+        pos: Int = 0,
+        endpos: Int = input.size,
+    ): PyBytesMatch? {
+        val limit = endpos.coerceIn(0, input.size)
+        val start = pos.coerceIn(0, limit)
+        val text = buildLatin1String(input, 0, limit)
+        return regex.find(text, startIndex = start)?.let { PyBytesMatch(input, text, it, namedGroups) }
     }
+
+    public fun search(
+        input: PyByteArray,
+        pos: Int = 0,
+        endpos: Int = input.size,
+    ): PyBytesMatch? = search(input.toByteArray(), pos, endpos)
+
+    public fun match(
+        input: ByteArray,
+        pos: Int = 0,
+        endpos: Int = input.size,
+    ): PyBytesMatch? {
+        val limit = endpos.coerceIn(0, input.size)
+        val start = pos.coerceIn(0, limit)
+        val text = buildLatin1String(input, 0, limit)
+        return regex.matchAt(text, index = start)?.let { PyBytesMatch(input, text, it, namedGroups) }
+    }
+
+    public fun match(
+        input: PyByteArray,
+        pos: Int = 0,
+        endpos: Int = input.size,
+    ): PyBytesMatch? = match(input.toByteArray(), pos, endpos)
+
+    public fun fullmatch(input: ByteArray): PyBytesMatch? {
+        val text = buildLatin1String(input, 0, input.size)
+        return regex.matchEntire(text)?.let { PyBytesMatch(input, text, it, namedGroups) }
+    }
+
+    public fun fullmatch(input: PyByteArray): PyBytesMatch? = fullmatch(input.toByteArray())
 }
 
 private fun buildLatin1String(
