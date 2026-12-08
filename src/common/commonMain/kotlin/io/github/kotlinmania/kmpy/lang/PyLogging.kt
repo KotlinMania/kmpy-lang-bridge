@@ -36,6 +36,8 @@ public open class PyLogger(
         this.level = level
     }
 
+    public open fun isEnabledFor(level: Int): Boolean = level >= this.level
+
     public open fun debug(msg: Any?) {
         logIfEnabled(PyLogging.DEBUG, msg)
     }
