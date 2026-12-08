@@ -274,3 +274,40 @@ public fun <T> MutableSet<T>.pyPop(): T {
     iter.remove()
     return item
 }
+
+public fun pyEquals(a: Any?, b: Any?): Boolean =
+    when {
+        a === b -> true
+        a is ByteArray && b is ByteArray -> a.contentEquals(b)
+        a is ByteArray && b is PyByteArray -> b.contentEquals(a)
+        a is PyByteArray && b is ByteArray -> a.contentEquals(b)
+        a is PyByteArray && b is PyByteArray -> a.contentEquals(b)
+        a is List<*> && b is List<*> ->
+            a.size == b.size && a.indices.all { idx -> pyEquals(a[idx], b[idx]) }
+        else -> a == b
+    }
+
+public fun <T> pyToList(iter: Iterator<T>): List<T> = iter.asSequence().toList()
+
+public fun <T> pyToList(iter: Iterable<T>): List<T> = iter.toList()
+
+public fun pyRange(stop: Int): List<Int> =
+    if (stop <= 0) emptyList() else (0 until stop).toList()
+
+public fun pyRange(start: Int, stop: Int, step: Int = 1): List<Int> {
+    require(step != 0) { "range() arg 3 must not be zero" }
+    val out = mutableListOf<Int>()
+    var cur = start
+    if (step > 0) {
+        while (cur < stop) {
+            out += cur
+            cur += step
+        }
+    } else {
+        while (cur > stop) {
+            out += cur
+            cur += step
+        }
+    }
+    return out
+}

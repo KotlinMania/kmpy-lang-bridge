@@ -20,18 +20,29 @@ public class PyBytesIO(
     }
 }
 
-public abstract class PyTextIO : PyContextManager<PyTextIO> {
+public abstract class PyTextIO : PyContextManager<PyTextIO>, Iterable<String> {
     public abstract fun read(size: Int = -1): String
 
     public abstract fun readline(): String
 
     public abstract fun write(text: String): Int
 
+    public open fun isatty(): Boolean = false
+
     public open fun seek(offset: Int): Int = throw UnsupportedOperationException("underlying stream is not seekable")
 
     public open fun tell(): Int = throw UnsupportedOperationException("underlying stream is not seekable")
 
     public open fun close() {}
+
+    public override fun iterator(): Iterator<String> =
+        iterator {
+            while (true) {
+                val line = readline()
+                if (line.isEmpty()) break
+                yield(line)
+            }
+        }
 
     public override fun enter(): PyTextIO = this
 
