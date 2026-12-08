@@ -2,6 +2,8 @@ package io.github.kotlinmania.kmpy.lang
 
 import io.github.kotlinmania.constanttimeeq.constantTimeEq
 import io.github.kotlinmania.hmac.Hmac
+import io.github.kotlinmania.sha1.Sha1
+import io.github.kotlinmania.sha2.Sha224
 import io.github.kotlinmania.sha2.Sha256
 import io.github.kotlinmania.sha2.Sha384
 import io.github.kotlinmania.sha2.Sha512
@@ -10,6 +12,8 @@ public enum class PyDigestAlgorithm(
     public val algorithmName: String,
     public val digestSize: Int,
 ) {
+    SHA1("sha1", 20),
+    SHA224("sha224", 28),
     SHA256("sha256", 32),
     SHA384("sha384", 48),
     SHA512("sha512", 64),
@@ -23,6 +27,8 @@ public enum class PyDigestAlgorithm(
                 is PyHashObject -> value.algorithm
                 is String ->
                     when (value.lowercase()) {
+                        "sha1" -> SHA1
+                        "sha224" -> SHA224
                         "sha256" -> SHA256
                         "sha384" -> SHA384
                         "sha512" -> SHA512
@@ -93,9 +99,15 @@ public class PyHashConstructor(
 }
 
 public object PyHashlib {
+    public val SHA1: PyHashConstructor = PyHashConstructor(PyDigestAlgorithm.SHA1)
+    public val SHA224: PyHashConstructor = PyHashConstructor(PyDigestAlgorithm.SHA224)
     public val SHA256: PyHashConstructor = PyHashConstructor(PyDigestAlgorithm.SHA256)
     public val SHA384: PyHashConstructor = PyHashConstructor(PyDigestAlgorithm.SHA384)
     public val SHA512: PyHashConstructor = PyHashConstructor(PyDigestAlgorithm.SHA512)
+
+    public fun sha1(data: ByteArray = ByteArray(0)): ByteArray = Sha1.digest(data)
+
+    public fun sha224(data: ByteArray = ByteArray(0)): ByteArray = Sha224.digest(data)
 
     public fun sha256(data: ByteArray = ByteArray(0)): ByteArray = Sha256.digest(data)
 
@@ -108,6 +120,8 @@ public object PyHashlib {
         data: ByteArray,
     ): ByteArray =
         when (algorithm) {
+            PyDigestAlgorithm.SHA1 -> sha1(data)
+            PyDigestAlgorithm.SHA224 -> sha224(data)
             PyDigestAlgorithm.SHA256 -> sha256(data)
             PyDigestAlgorithm.SHA384 -> sha384(data)
             PyDigestAlgorithm.SHA512 -> sha512(data)
@@ -158,6 +172,16 @@ public object PyHmac {
         algorithm: PyDigestAlgorithm,
     ): ByteArray =
         when (algorithm) {
+            PyDigestAlgorithm.SHA1 ->
+                Hmac
+                    .fromDigest(blockSize = 64, outputSize = 20, algName = "Sha1", key = key, digest = Sha1::digest)
+                    .chain(msg)
+                    .finalizeFixed()
+            PyDigestAlgorithm.SHA224 ->
+                Hmac
+                    .fromDigest(blockSize = 64, outputSize = 28, algName = "Sha224", key = key, digest = Sha224::digest)
+                    .chain(msg)
+                    .finalizeFixed()
             PyDigestAlgorithm.SHA256 ->
                 Hmac
                     .fromDigest(blockSize = 64, outputSize = 32, algName = "Sha256", key = key, digest = Sha256::digest)

@@ -903,8 +903,11 @@ kotlin {
         commonMain.dependencies {
             implementation(libs.kotlinx.coroutines.core)
             implementation("io.github.kotlinmania:hmac-kotlin:0.1.3")
+            implementation("io.github.kotlinmania:sha1-kotlin:0.1.3")
             implementation("io.github.kotlinmania:sha2-kotlin:0.1.3-rustls-context-20261104")
             implementation("io.github.kotlinmania:constant-time-eq-kotlin:0.1.2")
+            implementation("io.github.kotlinmania:num-bigint-kotlin:0.1.2")
+            implementation("io.github.kotlinmania:num-traits-kotlin:0.2.15")
             commonMainDependencyBundle?.let { implementation(it) }
             commonMainApiDependencyBundle?.let { api(it) }
         }
@@ -934,13 +937,17 @@ kotlin {
                     csvProperty("project.ffi.jvm.kotlinExcludes").forEach { kotlin.exclude(it) }
                     kotlin.exclude("$projectNsPath/internal/FfiJni.kt")
                 }
-                dependencies {}
+                dependencies {
+                    implementation("io.github.kotlinmania:serde-core:0.1.12")
+                }
             }
             jvmTest.dependencies {}
         }
 
         if (androidTargetEnabled) {
-            androidMain.dependencies {}
+            androidMain.dependencies {
+                compileOnly("io.github.kotlinmania:serde-core:0.1.12")
+            }
             named("androidHostTest").dependencies {}
             named("androidDeviceTest").dependencies {
                 implementation(libs.androidx.test.runner)
@@ -962,16 +969,22 @@ kotlin {
                         bindingSources.forEach { kotlin.exclude(it) }
                     }
                 }
-                dependencies {}
+                dependencies {
+                    implementation("io.github.kotlinmania:serde-core:0.1.12")
+                }
             }
             jsTest.dependencies {}
         }
         if (wasmJsTargetEnabled) {
-            wasmJsMain.dependencies {}
+            wasmJsMain.dependencies {
+                implementation("io.github.kotlinmania:serde-core:0.1.12")
+            }
             wasmJsTest.dependencies {}
         }
         if (wasmWasiTargetEnabled) {
-            wasmWasiMain.dependencies {}
+            wasmWasiMain.dependencies {
+                implementation("io.github.kotlinmania:serde-core:0.1.12")
+            }
             wasmWasiTest.dependencies {}
         }
 

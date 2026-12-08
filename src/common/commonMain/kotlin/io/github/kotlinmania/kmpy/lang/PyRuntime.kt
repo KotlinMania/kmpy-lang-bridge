@@ -284,6 +284,10 @@ public fun pyEquals(a: Any?, b: Any?): Boolean =
         a is PyByteArray && b is PyByteArray -> a.contentEquals(b)
         a is List<*> && b is List<*> ->
             a.size == b.size && a.indices.all { idx -> pyEquals(a[idx], b[idx]) }
+        a is PyBigInt && b is Int -> a.compareToInt(b) == 0
+        a is Int && b is PyBigInt -> b.compareToInt(a) == 0
+        a is PyBigInt && b is Long -> a.compareToLong(b) == 0
+        a is Long && b is PyBigInt -> b.compareToLong(a) == 0
         else -> a == b
     }
 
