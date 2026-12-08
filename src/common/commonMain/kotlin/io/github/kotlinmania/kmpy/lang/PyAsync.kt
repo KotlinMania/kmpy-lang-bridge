@@ -129,6 +129,10 @@ public fun pyCall2(
 
 public fun pyIsAwaitable(value: Any?): Boolean = value is PyAwaitable<*>
 
+public fun pyIsCoroutine(value: Any?): Boolean = value is PyAwaitable<*>
+
+public fun pyIsGenerator(value: Any?): Boolean = value is Iterator<*>
+
 public suspend fun pyAwait(value: Any?): Any? = if (value is PyAwaitable<*>) value.await() else value
 
 public interface PyEventLoop {
