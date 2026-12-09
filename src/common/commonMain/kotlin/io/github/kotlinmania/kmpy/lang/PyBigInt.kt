@@ -382,3 +382,15 @@ public object PyMath {
         b: Long,
     ): Long = PyBigInt.of(a).lcm(PyBigInt.of(b)).toLong()
 }
+
+public operator fun Int.plus(other: PyBigInt): PyBigInt = PyBigInt.of(this) + other
+
+public operator fun Int.minus(other: PyBigInt): PyBigInt = PyBigInt.of(this) - other
+
+public operator fun Int.times(other: PyBigInt): PyBigInt = PyBigInt.of(this) * other
+
+public operator fun Long.plus(other: PyBigInt): PyBigInt = PyBigInt.of(this) + other
+
+public operator fun Long.minus(other: PyBigInt): PyBigInt = PyBigInt.of(this) - other
+
+public operator fun Long.times(other: PyBigInt): PyBigInt = PyBigInt.of(this) * other

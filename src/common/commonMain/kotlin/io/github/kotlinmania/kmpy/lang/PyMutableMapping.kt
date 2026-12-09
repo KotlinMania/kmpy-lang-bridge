@@ -137,3 +137,35 @@ public abstract class PyStringMutableMapping {
 
     override fun hashCode(): Int = toMap().hashCode()
 }
+
+public open class PyMapMutableMapping : PyStringMutableMapping() {
+    private val backing: LinkedHashMap<String, Any?> = linkedMapOf()
+
+    override fun getItem(key: String): Any? {
+        if (!backing.containsKey(key)) {
+            throw PyKeyError("KeyError: '$key'")
+        }
+        return backing[key]
+    }
+
+    override fun setItem(
+        key: String,
+        value: Any?,
+    ) {
+        backing[key] = value
+    }
+
+    override fun delItem(key: String) {
+        if (!backing.containsKey(key)) {
+            throw PyKeyError("KeyError: '$key'")
+        }
+        backing.remove(key)
+    }
+
+    override fun iterator(): Iterator<String> = backing.keys.toList().iterator()
+
+    override val size: Int
+        get() = backing.size
+
+    override fun contains(key: String): Boolean = backing.containsKey(key)
+}

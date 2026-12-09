@@ -17,6 +17,12 @@ public interface PyMutableAttrs : PyDynamicAttrs {
     )
 }
 
+public interface PyDeletableAttrs : PyMutableAttrs {
+    public fun pyDelAttr(name: String)
+
+    public fun pyDir(): List<String> = emptyList()
+}
+
 public fun pySetAttr(
     obj: Any?,
     name: String,
@@ -30,6 +36,25 @@ public fun pySetAttr(
             )
     }
 }
+
+public fun pyDelAttr(
+    obj: Any?,
+    name: String,
+) {
+    when (obj) {
+        is PyDeletableAttrs -> obj.pyDelAttr(name)
+        else ->
+            throw IllegalArgumentException(
+                "Object does not support delattr('$name'): ${obj?.let { it::class.simpleName } ?: "null"}",
+            )
+    }
+}
+
+public fun pyDir(obj: Any?): List<String> =
+    when (obj) {
+        is PyDeletableAttrs -> obj.pyDir()
+        else -> emptyList()
+    }
 
 public open class PyTypeObject(
     public override val pyName: String,

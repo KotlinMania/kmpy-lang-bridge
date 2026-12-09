@@ -908,6 +908,7 @@ kotlin {
             implementation("io.github.kotlinmania:constant-time-eq-kotlin:0.1.2")
             implementation("io.github.kotlinmania:num-bigint-kotlin:0.1.2")
             implementation("io.github.kotlinmania:num-traits-kotlin:0.2.15")
+            implementation("io.github.kotlinmania:serde-kotlin:0.1.12")
             commonMainDependencyBundle?.let { implementation(it) }
             commonMainApiDependencyBundle?.let { api(it) }
         }
