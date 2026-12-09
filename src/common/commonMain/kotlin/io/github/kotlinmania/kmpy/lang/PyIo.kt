@@ -20,7 +20,9 @@ public class PyBytesIO(
     }
 }
 
-public abstract class PyTextIO : PyContextManager<PyTextIO>, Iterable<String> {
+public abstract class PyTextIO :
+    PyContextManager<PyTextIO>,
+    Iterable<String> {
     public abstract fun read(size: Int = -1): String
 
     public abstract fun readline(): String

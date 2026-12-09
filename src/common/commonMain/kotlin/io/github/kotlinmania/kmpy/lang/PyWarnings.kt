@@ -223,6 +223,24 @@ public object PyWarnings {
         warn(category(message))
     }
 
+    public fun warn(
+        message: String,
+        category: Any?,
+        stacklevel: Int = 1,
+    ) {
+        if (stacklevel < 0) return
+        val warning =
+            when (category) {
+                is Function1<*, *> -> {
+                    @Suppress("UNCHECKED_CAST")
+                    (category as (String) -> PyWarning)(message)
+                }
+                is PyWarning -> category
+                else -> PyUserWarning(message)
+            }
+        warn(warning)
+    }
+
     public fun simplefilter(action: String) {
         filters.add(0, PyWarningFilterEntry(action = action, messageRegex = null, categoryMatcher = { true }))
     }
