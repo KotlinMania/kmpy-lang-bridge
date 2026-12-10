@@ -275,3 +275,50 @@ public class PyAsyncLock : PyAsyncContextManager<Unit> {
         return false
     }
 }
+
+public interface PyAsyncIterator<out T> {
+    public suspend fun anext(): T
+}
+
+public interface PyAsyncIterable<out T> {
+    public fun aiter(): PyAsyncIterator<T>
+}
+
+public interface PyAsyncGenerator<out T> : PyAsyncIterator<T> {
+    public suspend fun aclose()
+}
+
+public class PyAclosing<out T>(
+    private val generator: T,
+) : PyAsyncContextManager<T> {
+    override suspend fun enter(): T = generator
+
+    override suspend fun exit(cause: Throwable?): Boolean {
+        if (generator is PyAsyncGenerator<*>) {
+            generator.aclose()
+        }
+        return false
+    }
+}
+
+public fun <T> pyAclosing(generator: T): PyAclosing<T> = PyAclosing(generator)
+
+public class PyNullContext<out T>(
+    private val enterResult: T,
+) : PyContextManager<T> {
+    override fun enter(): T = enterResult
+
+    override fun exit() {}
+}
+
+public fun <T> pyNullContext(enterResult: T): PyNullContext<T> = PyNullContext(enterResult)
+
+public class PyAsyncNullContext<out T>(
+    private val enterResult: T,
+) : PyAsyncContextManager<T> {
+    override suspend fun enter(): T = enterResult
+
+    override suspend fun exit(cause: Throwable?): Boolean = false
+}
+
+public fun <T> pyAsyncNullContext(enterResult: T): PyAsyncNullContext<T> = PyAsyncNullContext(enterResult)

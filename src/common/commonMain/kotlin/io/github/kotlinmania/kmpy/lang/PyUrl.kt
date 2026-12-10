@@ -11,6 +11,42 @@ public data class PyParsedUrl(
     public val port: Int? = null,
 )
 
+public class PyParsedUrlBytes(
+    public val scheme: ByteArray,
+    public val netloc: ByteArray,
+    public val path: ByteArray,
+    public val params: ByteArray = ByteArray(0),
+    public val query: ByteArray = ByteArray(0),
+    public val fragment: ByteArray = ByteArray(0),
+    public val hostname: ByteArray? = null,
+    public val port: Int? = null,
+) {
+    override fun equals(other: Any?): Boolean {
+        if (this === other) return true
+        if (other !is PyParsedUrlBytes) return false
+        return scheme.contentEquals(other.scheme) &&
+            netloc.contentEquals(other.netloc) &&
+            path.contentEquals(other.path) &&
+            params.contentEquals(other.params) &&
+            query.contentEquals(other.query) &&
+            fragment.contentEquals(other.fragment) &&
+            (hostname?.contentEquals(other.hostname ?: ByteArray(0)) == (other.hostname != null)) &&
+            port == other.port
+    }
+
+    override fun hashCode(): Int {
+        var result = scheme.contentHashCode()
+        result = 31 * result + netloc.contentHashCode()
+        result = 31 * result + path.contentHashCode()
+        result = 31 * result + params.contentHashCode()
+        result = 31 * result + query.contentHashCode()
+        result = 31 * result + fragment.contentHashCode()
+        result = 31 * result + (hostname?.contentHashCode() ?: 0)
+        result = 31 * result + (port ?: 0)
+        return result
+    }
+}
+
 public object PyUrl {
     private const val SCHEME_CHARS =
         "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789+-."
@@ -18,7 +54,31 @@ public object PyUrl {
 
     public fun urlparse(url: String): PyParsedUrl = parseInternal(url, allowParams = true)
 
+    public fun urlparse(url: ByteArray): PyParsedUrlBytes =
+        toBytesResult(parseInternal(bytesToLatin1String(url), allowParams = true))
+
     public fun urlsplit(url: String): PyParsedUrl = parseInternal(url, allowParams = false)
+
+    public fun urlsplit(url: ByteArray): PyParsedUrlBytes =
+        toBytesResult(parseInternal(bytesToLatin1String(url), allowParams = false))
+
+    private fun bytesToLatin1String(bytes: ByteArray): String =
+        CharArray(bytes.size) { idx -> (bytes[idx].toInt() and 0xFF).toChar() }.concatToString()
+
+    private fun latin1StringToBytes(value: String): ByteArray =
+        ByteArray(value.length) { idx -> value[idx].code.toByte() }
+
+    private fun toBytesResult(parsed: PyParsedUrl): PyParsedUrlBytes =
+        PyParsedUrlBytes(
+            scheme = latin1StringToBytes(parsed.scheme),
+            netloc = latin1StringToBytes(parsed.netloc),
+            path = latin1StringToBytes(parsed.path),
+            params = latin1StringToBytes(parsed.params),
+            query = latin1StringToBytes(parsed.query),
+            fragment = latin1StringToBytes(parsed.fragment),
+            hostname = parsed.hostname?.let(::latin1StringToBytes),
+            port = parsed.port,
+        )
 
     /** Parse a query string into ordered `(name, value)` pairs, mirroring `urllib.parse.parse_qsl`. */
     public fun parseQsl(

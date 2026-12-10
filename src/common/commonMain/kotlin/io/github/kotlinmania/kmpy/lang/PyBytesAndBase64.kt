@@ -5,19 +5,23 @@ public class PyBinasciiError(
 ) : IllegalArgumentException(message)
 
 public object PyBase64 {
+    private const val STANDARD_ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
     private const val URL_ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_"
 
     private val DECODE_TABLE =
         IntArray(256) { -1 }.apply {
+            for (idx in STANDARD_ALPHABET.indices) {
+                this[STANDARD_ALPHABET[idx].code] = idx
+            }
             for (idx in URL_ALPHABET.indices) {
                 this[URL_ALPHABET[idx].code] = idx
             }
-            // Python urlsafe_b64decode also accepts standard '+' and '/' before mapping.
-            this['+'.code] = 62
-            this['/'.code] = 63
         }
 
-    public fun urlsafeB64Encode(input: ByteArray): ByteArray {
+    private fun encodeWithAlphabet(
+        input: ByteArray,
+        alphabet: String,
+    ): ByteArray {
         if (input.isEmpty()) return ByteArray(0)
         val out = ByteArray(((input.size + 2) / 3) * 4)
         var i = 0
@@ -29,14 +33,22 @@ public object PyBase64 {
             val b1 = if (hasB1) input[i + 1].toInt() and 0xFF else 0
             val b2 = if (hasB2) input[i + 2].toInt() and 0xFF else 0
             val triple = (b0 shl 16) or (b1 shl 8) or b2
-            out[j++] = URL_ALPHABET[(triple ushr 18) and 0x3F].code.toByte()
-            out[j++] = URL_ALPHABET[(triple ushr 12) and 0x3F].code.toByte()
-            out[j++] = if (hasB1) URL_ALPHABET[(triple ushr 6) and 0x3F].code.toByte() else '='.code.toByte()
-            out[j++] = if (hasB2) URL_ALPHABET[triple and 0x3F].code.toByte() else '='.code.toByte()
+            out[j++] = alphabet[(triple ushr 18) and 0x3F].code.toByte()
+            out[j++] = alphabet[(triple ushr 12) and 0x3F].code.toByte()
+            out[j++] = if (hasB1) alphabet[(triple ushr 6) and 0x3F].code.toByte() else '='.code.toByte()
+            out[j++] = if (hasB2) alphabet[triple and 0x3F].code.toByte() else '='.code.toByte()
             i += 3
         }
         return out
     }
+
+    public fun b64encode(input: ByteArray): ByteArray = encodeWithAlphabet(input, STANDARD_ALPHABET)
+
+    public fun b64decode(input: ByteArray): ByteArray = urlsafeB64Decode(input)
+
+    public fun b64decode(input: String): ByteArray = urlsafeB64Decode(input)
+
+    public fun urlsafeB64Encode(input: ByteArray): ByteArray = encodeWithAlphabet(input, URL_ALPHABET)
 
     public fun urlsafeB64Decode(input: ByteArray): ByteArray {
         if (input.isEmpty()) return ByteArray(0)
