@@ -134,6 +134,38 @@ class PyWave2BridgePrimitivesTest {
     }
 
     @Test
+    fun pyRLockEventAndSemaphoreBasics() {
+        val rlock = PyRLock()
+        assertFalse(rlock.locked())
+        assertTrue(rlock.acquire())
+        assertTrue(rlock.acquire())
+        assertTrue(rlock.locked())
+        rlock.release()
+        assertTrue(rlock.locked())
+        rlock.release()
+        assertFalse(rlock.locked())
+        assertFailsWith<PyRuntimeError> { rlock.release() }
+
+        val event = PyEvent()
+        assertFalse(event.isSet())
+        assertFalse(event.wait(timeout = 0.0))
+        event.set()
+        assertTrue(event.isSet())
+        assertTrue(event.wait(timeout = 1.0))
+        event.clear()
+        assertFalse(event.isSet())
+
+        val sem = PySemaphore(value = 2)
+        assertTrue(sem.acquire(blocking = false))
+        assertTrue(sem.acquire(blocking = false))
+        assertFalse(sem.acquire(blocking = false))
+        sem.release()
+        assertTrue(sem.acquire(blocking = false))
+        sem.release(n = 2)
+        assertFailsWith<IllegalArgumentException> { PySemaphore(value = -1) }
+    }
+
+    @Test
     fun pyPopItemRemovesLastOrFirstEntry() {
         val map = linkedMapOf("a" to 1, "b" to 2, "c" to 3)
         assertEquals("c" to 3, map.pyPopItem())
