@@ -606,6 +606,17 @@ public object PyRegex {
         pos: Int = 0,
     ): PyRegexMatch? = pattern.match(text, pos)
 
+    public fun fullmatch(
+        pattern: String,
+        text: String,
+        flags: Int = 0,
+    ): PyRegexMatch? = PyPattern(pattern, flags).fullmatch(text)
+
+    public fun fullmatch(
+        pattern: PyPattern,
+        text: String,
+    ): PyRegexMatch? = pattern.fullmatch(text)
+
     public fun search(
         pattern: String,
         text: String,

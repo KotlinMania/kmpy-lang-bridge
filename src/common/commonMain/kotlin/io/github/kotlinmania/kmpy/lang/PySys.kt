@@ -83,12 +83,39 @@ public open class PyModuleType(
     override fun pyDir(): List<String> = (setOf("__name__") + kmDict.keys()).sorted()
 }
 
+public data class PySysImplementation(
+    public val name: String = "kmpy",
+)
+
 public object PySys {
     public var stdin: PyTextStream = PyTextStream()
 
     public var stderr: PyTextStream = PyTextStream()
 
     public val modules: PyMapMutableMapping = PyMapMutableMapping()
+
+    public val implementation: PySysImplementation = PySysImplementation()
+
+    private var platformOverride: PyPlatformInfo? = null
+
+    public val platformInfo: PyPlatformInfo
+        get() = platformOverride ?: detectDefaultPlatformInfo()
+
+    public val platform: String
+        get() = platformInfo.sysPlatform
+
+    public fun <R> withPlatformOverride(
+        info: PyPlatformInfo?,
+        block: () -> R,
+    ): R {
+        val previous = platformOverride
+        platformOverride = info
+        return try {
+            block()
+        } finally {
+            platformOverride = previous
+        }
+    }
 
     public fun exit(code: Int = 0): Nothing = throw PySystemExit(code)
 }

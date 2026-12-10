@@ -54,6 +54,7 @@ private const val RFC_MIN_PARTS: Int = 4
 
 public object PyTime {
     private val processStartMark = TimeSource.Monotonic.markNow()
+    private var sleepHandler: ((Double) -> Unit)? = null
 
     public fun time(): Double {
         val millis = Clock.System.now().toEpochMilliseconds()
@@ -66,6 +67,34 @@ public object PyTime {
     }
 
     public fun perfCounter(): Double = monotonic()
+
+    public fun sleep(seconds: Double) {
+        if (seconds < 0.0 || seconds.isNaN()) {
+            throw IllegalArgumentException("sleep length must be non-negative")
+        }
+        val handler = sleepHandler
+        if (handler != null) {
+            handler(seconds)
+            return
+        }
+        val millis = (seconds * MILLIS_PER_SECOND_DOUBLE).toLong()
+        if (millis > 0L) {
+            platformSleepMillis(millis)
+        }
+    }
+
+    public fun <R> withSleepHandler(
+        handler: ((Double) -> Unit)?,
+        block: () -> R,
+    ): R {
+        val previous = sleepHandler
+        sleepHandler = handler
+        return try {
+            block()
+        } finally {
+            sleepHandler = previous
+        }
+    }
 }
 
 public object PyCalendar {

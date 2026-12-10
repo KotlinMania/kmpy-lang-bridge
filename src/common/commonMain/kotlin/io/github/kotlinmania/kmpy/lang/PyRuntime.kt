@@ -53,13 +53,54 @@ public class PyEnviron {
     }
 }
 
+public interface PyFileSystemBackend {
+    public fun isFile(path: String): Boolean
+
+    public fun isDir(path: String): Boolean
+
+    public fun listDir(path: String): List<String>
+}
+
+public object PyOsPath {
+    public fun isfile(path: String): Boolean = PyOs.isFile(path)
+
+    public fun isdir(path: String): Boolean = PyOs.isDir(path)
+}
+
 public object PyOs {
     public val environ: PyEnviron = PyEnviron()
+
+    public val path: PyOsPath = PyOsPath
+
+    private var fileSystemBackend: PyFileSystemBackend? = null
 
     public fun getenv(
         key: String,
         default: String? = null,
     ): String? = environ.get(key, default)
+
+    public fun listdir(path: String): List<String> = fileSystemBackend?.listDir(path).orEmpty()
+
+    internal fun isFile(path: String): Boolean = fileSystemBackend?.isFile(path) ?: false
+
+    internal fun isDir(path: String): Boolean = fileSystemBackend?.isDir(path) ?: false
+
+    public fun registerFileSystemBackend(backend: PyFileSystemBackend?) {
+        fileSystemBackend = backend
+    }
+
+    public fun <R> withFileSystemBackend(
+        backend: PyFileSystemBackend?,
+        block: () -> R,
+    ): R {
+        val previous = fileSystemBackend
+        fileSystemBackend = backend
+        return try {
+            block()
+        } finally {
+            fileSystemBackend = previous
+        }
+    }
 }
 
 public object PyImportlibMetadata {
