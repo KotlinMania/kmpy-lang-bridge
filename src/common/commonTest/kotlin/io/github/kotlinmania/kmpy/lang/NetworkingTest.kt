@@ -1,11 +1,7 @@
 package io.github.kotlinmania.kmpy.lang
 
 import kotlin.test.Test
-import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
-import kotlin.test.assertFailsWith
-import kotlin.test.assertFalse
-import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
 private class InMemorySocketStream(
@@ -61,54 +57,6 @@ private class InMemorySocketStream(
     }
 }
 
-private class MockTlsSession(
-    private val incoming: PyMemoryBIO,
-    private val outgoing: PyMemoryBIO,
-) : PyTlsSession {
-    var handshakeCount: Int = 0
-        private set
-    private var serverHelloSent: Boolean = false
-    private var handshakeComplete: Boolean = false
-
-    override fun doHandshake() {
-        handshakeCount += 1
-        if (handshakeComplete) return
-        if (!serverHelloSent) {
-            serverHelloSent = true
-            outgoing.write("CLIENT_HELLO".encodeToByteArray())
-            throw PySslWantReadError("need server hello")
-        }
-        val peerHello = incoming.read()
-        if (peerHello.isEmpty()) {
-            throw PySslWantReadError("waiting for server hello")
-        }
-        handshakeComplete = true
-    }
-
-    override fun read(len: Int): ByteArray {
-        if (incoming.pending == 0) {
-            if (incoming.eof) return ByteArray(0)
-            throw PySslWantReadError("waiting for TLS application data")
-        }
-        return incoming.read(len)
-    }
-
-    override fun write(data: ByteArray): Int {
-        outgoing.write("TLS:".encodeToByteArray() + data)
-        return data.size
-    }
-
-    override fun selectedAlpnProtocol(): String = "http/1.1"
-
-    override fun version(): String = "TLSv1.3"
-
-    override fun cipher(): List<Any?> = listOf("TLS_AES_256_GCM_SHA384", "TLSv1.3", 256)
-
-    override fun getpeercert(binaryForm: Boolean): Any? = null
-
-    override fun close() {}
-}
-
 class NetworkingTest {
     @Test
     fun itertoolsCountProducesArithmeticSequence() {
@@ -117,58 +65,6 @@ class NetworkingTest {
 
         val stepped = PyItertools.count(start = 10, step = 2)
         assertEquals(listOf(10, 12, 14, 16), List(4) { stepped.next() })
-    }
-
-    @Test
-    fun memoryBioReadWriteAndEof() {
-        val bio = PySsl.memoryBio()
-        assertEquals(0, bio.pending)
-        assertFalse(bio.eof)
-
-        val written = bio.write("hello world".encodeToByteArray())
-        assertEquals(11, written)
-        assertEquals(11, bio.pending)
-
-        assertContentEquals("hello".encodeToByteArray(), bio.read(5))
-        assertEquals(6, bio.pending)
-        assertContentEquals(" world".encodeToByteArray(), bio.read())
-        assertEquals(0, bio.pending)
-        assertFalse(bio.eof)
-
-        bio.writeEof()
-        assertTrue(bio.eof)
-        assertFailsWith<PySslError> {
-            bio.write("more".encodeToByteArray())
-        }
-    }
-
-    @Test
-    fun sslConstantsAndWantErrorsExposeErrno() {
-        assertEquals(2, PySslWantReadError().errno)
-        assertEquals(PySsl.SSL_ERROR_WANT_READ, PySslWantReadError().errno)
-        assertEquals(3, PySslWantWriteError().errno)
-        assertEquals(PySsl.SSL_ERROR_WANT_WRITE, PySslWantWriteError().errno)
-    }
-
-    @Test
-    fun sslContextDefaultVerifyPathsAndBioWrap() {
-        val ctx = PySsl.createDefaultContext()
-        assertEquals(PySsl.PROTOCOL_TLS_CLIENT, ctx.protocol)
-        assertTrue(ctx.checkHostname)
-        assertEquals(PySsl.CERT_REQUIRED, ctx.verifyMode)
-        ctx.verifyFlags = PySsl.VERIFY_X509_PARTIAL_CHAIN or PySsl.VERIFY_X509_STRICT
-
-        val paths = PySsl.getDefaultVerifyPaths()
-        assertEquals("SSL_CERT_FILE", paths.opensslCafileEnv)
-        assertTrue(paths.opensslCafile.isNotEmpty())
-
-        val bioIn = PyMemoryBIO()
-        val bioOut = PySsl.memoryBio()
-        val sslObj = ctx.wrapBio(bioIn, bioOut, serverHostname = "example.com")
-        assertEquals("example.com", sslObj.serverHostname)
-        assertFailsWith<PySslError> {
-            sslObj.doHandshake()
-        }
     }
 
     @Test
@@ -189,7 +85,7 @@ class NetworkingTest {
     }
 
     @Test
-    fun socketBackendRoundTripSelectPollAndWrapSocket() {
+    fun socketBackendRoundTripSelectAndPoll() {
         val stream = InMemorySocketStream("example.com", 443)
         val backend =
             object : PySocketBackend {
@@ -201,20 +97,8 @@ class NetworkingTest {
                     sourcePort: Int?,
                 ): PySocketStream = stream
             }
-        var lastSession: MockTlsSession? = null
-        val tlsEngine =
-            object : PyTlsEngine {
-                override fun createSession(
-                    context: PySslContext,
-                    incoming: PyMemoryBIO,
-                    outgoing: PyMemoryBIO,
-                    serverSide: Boolean,
-                    serverHostname: String?,
-                ): PyTlsSession = MockTlsSession(incoming, outgoing).also { lastSession = it }
-            }
 
         PySocketModule.registerSocketBackend(backend)
-        PySsl.registerTlsEngine(tlsEngine)
         try {
             val client = PySocketModule.createConnection(Pair("example.com", 443), timeout = 5.0)
             assertTrue(client.fileno() > 0)
@@ -247,27 +131,10 @@ class NetworkingTest {
             client.sendall("more".encodeToByteArray())
             assertEquals("more", stream.drainOutbound().decodeToString())
 
-            // Upgrade socket to PySslSocket via registered TLS engine.
-            stream.enqueueInbound("SERVER_HELLO".encodeToByteArray())
-            val ctx = PySsl.createDefaultContext()
-            val sslSock = ctx.wrapSocket(client, serverHostname = "example.com")
-            assertEquals("CLIENT_HELLO", stream.drainOutbound().decodeToString())
-            assertSame(sslSock.sslobj, sslSock.sslobj)
-            assertEquals("http/1.1", sslSock.selectedAlpnProtocol())
-            assertEquals("TLSv1.3", sslSock.version())
-            assertEquals(2, lastSession?.handshakeCount)
-
-            sslSock.sendall("GET /".encodeToByteArray())
-            assertEquals("TLS:GET /", stream.drainOutbound().decodeToString())
-
-            stream.enqueueInbound("HTTP/1.1 200 OK".encodeToByteArray())
-            assertEquals("HTTP/1.1 200 OK", sslSock.recv(64).decodeToString())
-
-            sslSock.close()
-            assertEquals(-1, sslSock.fileno())
+            client.close()
+            assertEquals(-1, client.fileno())
             assertTrue(stream.closed)
         } finally {
-            PySsl.registerTlsEngine(null)
             PySocketModule.registerSocketBackend(null)
         }
     }

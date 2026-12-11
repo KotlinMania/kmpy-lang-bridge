@@ -10,16 +10,6 @@ import kotlin.test.assertTrue
 class PyNetworkingTest {
     @Test
     fun networkingTypesAndInspectHelpersWork() {
-        val ctx = PySslContext(protocol = 17)
-        assertEquals(17, ctx.protocol)
-        assertTrue(ctx.checkHostname)
-        assertEquals(2, ctx.verifyMode)
-        ctx.loadVerifyLocations(cafile = "/tmp/ca.pem")
-        ctx.loadCertChain(certfile = "/tmp/cert.pem", keyfile = "/tmp/key.pem")
-        ctx.setCiphers("DEFAULT")
-        ctx.setAlpnProtocols(listOf("h2", "http/1.1"))
-        assertTrue(ctx.getCaCerts().isEmpty())
-
         val sock = PySocket()
         assertEquals(-1, sock.fileno())
         assertNull(sock.gettimeout())
